@@ -127,29 +127,44 @@ The layout resizes with your terminal: posters keep their shape, cards stretch t
 
 ### Install
 
-| Platform | Command |
-|---|---|
-| **Windows** (winget) | `winget install CyberSarvesh.TuiNime` |
-| **Windows** (Scoop) | `scoop bucket add tuinime https://github.com/CyberSarvesh/scoop-bucket` then `scoop install tuinime` |
-| **macOS / Linux** (Homebrew) | `brew install CyberSarvesh/tap/tuinime` |
-| **Arch Linux** (AUR) | `yay -S tuinime-bin` |
-| **Any OS** (Rust) | `cargo install tuinime` or `cargo binstall tuinime` |
-
-Or use the one-line installers from the [latest release](https://github.com/CyberSarvesh/TuiNime/releases/latest):
-
-```bash
-# macOS / Linux
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/CyberSarvesh/TuiNime/releases/latest/download/tuinime-installer.sh | sh
-```
+**Windows** (PowerShell):
 
 ```powershell
-# Windows PowerShell
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/CyberSarvesh/TuiNime/releases/latest/download/tuinime-installer.ps1 | iex"
 ```
 
+**macOS / Linux** (Homebrew):
+
+```bash
+brew install CyberSarvesh/tap/tuinime
+```
+
+**macOS / Linux** (without Homebrew):
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/CyberSarvesh/TuiNime/releases/latest/download/tuinime-installer.sh | sh
+```
+
+**Any OS** (with [Rust](https://rustup.rs)):
+
+```bash
+cargo install --locked --git https://github.com/CyberSarvesh/TuiNime tuinime
+```
+
+#### Coming soon
+
+These don't work yet, so use one of the options above for now.
+
+| Package manager | Status |
+|---|---|
+| winget (Windows) | [Submitted](https://github.com/microsoft/winget-pkgs/pull/481382), waiting for review |
+| Scoop (Windows) | Not published yet |
+| AUR (Arch Linux) | Not published yet |
+| crates.io (`cargo install tuinime`, `cargo binstall`) | Not published yet |
+
 ### mpv
 
-tuinime plays video in [mpv](https://mpv.io/installation/), so it needs to be on your `PATH`. Scoop and the AUR install it for you; otherwise:
+tuinime plays video in [mpv](https://mpv.io/installation/), so it needs to be on your `PATH`. The installers above don't include it, so install it separately:
 
 ```bash
 winget install shinchiro.mpv   # Windows
