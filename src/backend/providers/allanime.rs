@@ -19,9 +19,8 @@ use super::traits::{Anime, AnimeProvider, Episode, StreamSource};
 ///      then `/clock` → `/clock.json`, fetch `https://allanime.day{path}` and `get_links()` extracts
 ///      `link` + `resolutionStr` or `hls` url. Links are `quality > url`, sorted, then selected.
 ///
-/// This file implements 1 + 2 fully, and 3 partially (decrypt + provider dispatch). The final
-/// `get_links` HTTP fetch for m3u8/mp4 is wired but falls back gracefully when allanime is
-/// unreachable — aggregator will try next provider (gogoanime via Consumet).
+/// This file implements 1 + 2 fully, and 3 partially (decrypt + provider dispatch). AllAnime
+/// currently answers step 3 with `NEED_CAPTCHA`, so the aggregator moves on to the next source.
 const ALLANIME_API: &str = "https://api.allanime.day/api";
 const ALLANIME_REFR: &str = "https://allanime.to";
 const ALLANIME_BASE: &str = "allanime.day";

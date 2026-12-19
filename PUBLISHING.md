@@ -60,10 +60,9 @@ mostly a version bump and a tag.
 
 ### Scoop bucket
 
-Copy `packaging/scoop/tuinime.json` into the bucket's `bucket/` folder. Replace
-`REPLACE_AFTER_FIRST_RELEASE` with the hash from the release's
-`tuinime-x86_64-pc-windows-msvc.zip.sha256`, or run `bin/checkver.ps1 tuinime -u`, which fills it
-in. Commit, then check that it installs:
+Copy `packaging/scoop/tuinime.json` into the bucket's `bucket/` folder. It holds the v0.1.0
+hash; for a newer release, run `bin/checkver.ps1 tuinime -u`, which updates the version and hash.
+Commit, then check that it installs:
 
 ```powershell
 scoop bucket add tuinime https://github.com/CyberSarvesh/scoop-bucket
@@ -86,7 +85,7 @@ Answers to use:
 - Package identifier: `CyberSarvesh.TuiNime`
 - Installer type: `zip`, nested installer type `portable`, nested file `tuinime.exe`, command alias `tuinime`
 - License: `MIT`
-- Dependency: `shinchiro.mpv` (winget's mpv package)
+- Installation notes: tell users to run `winget install shinchiro.mpv` (winget's mpv package)
 
 Let it submit the pull request. Automated checks run first, then a Microsoft moderator reviews it,
 usually within a few days. Once it is merged, later releases go through
