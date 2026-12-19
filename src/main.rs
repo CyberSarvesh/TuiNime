@@ -56,6 +56,7 @@ async fn main() -> Result<()> {
     let res = tokio::select! {
         // OS signal path — true instant, even if EventStream is stuck in a blocking decode
         _ = tokio::signal::ctrl_c() => {
+            app.backend.player_mut().kill_now();
             force_restore(&mut terminal);
             std::process::exit(130);
         }
@@ -145,6 +146,7 @@ where
         // show up immediately instead of waiting for the next tick, and Ctrl+C is never delayed
         let ev = tokio::select! {
             _ = tokio::signal::ctrl_c() => {
+                app.backend.player_mut().kill_now();
                 force_restore(terminal);
                 std::process::exit(130);
             }
@@ -157,7 +159,9 @@ where
 
         match ev {
             Some(Ok(Event::Key(k))) if is_ctrl_c(&k) => {
-                // failsafe: Ctrl+C must never wait on anything — exit before any await
+                // failsafe: Ctrl+C must never wait on anything — exit before any await.
+                // `exit` skips destructors, so mpv has to be killed by hand.
+                app.backend.player_mut().kill_now();
                 force_restore(terminal);
                 std::process::exit(130);
             }

@@ -1,7 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use crate::backend::{Anime, MiruBackend};
+use crate::backend::{Anime, Exit, MiruBackend};
 use crate::frontend::persist::{self, Saved};
 use crate::frontend::services::{self, BgEvent};
 use crate::frontend::theme::Theme;
@@ -605,10 +605,15 @@ impl App {
             }
         }
         // mpv closed on its own (window closed / episode ended) → leave the player overlay
-        if let Ok(true) = self.backend.player_mut().poll().await {
+        if let Ok(Some(exit)) = self.backend.player_mut().poll().await {
             if self.view == AppView::Player {
                 self.view = self.player_return;
-                self.status = Status::info("playback finished");
+                self.status = match exit {
+                    Exit::Finished => Status::info("playback finished"),
+                    Exit::Failed(code) => {
+                        Status::error(format!("mpv couldn't play it (exit code {code})"))
+                    }
+                };
             }
             self.now_playing = None;
         }

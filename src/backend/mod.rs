@@ -4,7 +4,7 @@ pub mod player;
 pub mod providers;
 
 pub use cache::ImageCache;
-pub use player::MpvPlayer;
+pub use player::{Exit, MpvPlayer};
 pub use providers::aggregator::{EpisodeList, ProviderAggregator, Streams};
 pub use providers::allanime::AllAnimeProvider;
 pub use providers::anilist::AniListClient;
