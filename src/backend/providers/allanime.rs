@@ -60,7 +60,9 @@ impl AllAnimeProvider {
         }
         let bytes: Vec<u8> = clean
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .filter_map(|pair| std::str::from_utf8(pair).ok())
             .filter_map(|pair| u8::from_str_radix(pair, 16).ok())
             .map(|b| b ^ 0x38)
