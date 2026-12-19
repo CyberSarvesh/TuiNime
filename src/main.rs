@@ -7,7 +7,10 @@ use anyhow::Result;
 use crossterm::{
     event::{DisableMouseCapture, EnableMouseCapture},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::{
+        disable_raw_mode, enable_raw_mode, Clear, ClearType, EnterAlternateScreen,
+        LeaveAlternateScreen,
+    },
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
 use tracing_subscriber::{fmt, EnvFilter};
@@ -23,7 +26,12 @@ async fn main() -> Result<()> {
     let orig_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = disable_raw_mode();
-        let _ = execute!(std::io::stdout(), DisableMouseCapture, LeaveAlternateScreen, Clear(ClearType::All));
+        let _ = execute!(
+            std::io::stdout(),
+            DisableMouseCapture,
+            LeaveAlternateScreen,
+            Clear(ClearType::All)
+        );
         orig_hook(info);
     }));
 
@@ -70,14 +78,22 @@ fn force_restore<B: ratatui::backend::Backend>(terminal: &mut Terminal<B>) {
     let _ = disable_raw_mode();
     // clear entire screen before leaving alternate buffer — prevents ghost / jam artifacts.
     // We write to the real stdout handle; the `Terminal`'s backend shares the same fd.
-    let _ = execute!(std::io::stdout(), Clear(ClearType::All), DisableMouseCapture, LeaveAlternateScreen);
+    let _ = execute!(
+        std::io::stdout(),
+        Clear(ClearType::All),
+        DisableMouseCapture,
+        LeaveAlternateScreen
+    );
     let _ = terminal.show_cursor();
 }
 
 fn is_ctrl_c(key: &crossterm::event::KeyEvent) -> bool {
     matches!(
         (key.code, key.modifiers),
-        (crossterm::event::KeyCode::Char('c'), crossterm::event::KeyModifiers::CONTROL)
+        (
+            crossterm::event::KeyCode::Char('c'),
+            crossterm::event::KeyModifiers::CONTROL
+        )
     )
 }
 
@@ -86,9 +102,15 @@ fn is_ctrl_c(key: &crossterm::event::KeyEvent) -> bool {
 /// Location: `<cache dir>/tuinime/tuinime.log` (set `RUST_LOG=debug` for more detail).
 fn init_logging() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
-    let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("tuinime");
+    let dir = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("tuinime");
     let _ = std::fs::create_dir_all(&dir);
-    let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("tuinime.log")) else {
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("tuinime.log"))
+    else {
         return; // no log file available — stay silent rather than corrupt the screen
     };
     let _ = fmt()
@@ -98,7 +120,11 @@ fn init_logging() {
         .try_init();
 }
 
-async fn run_app<B>(terminal: &mut Terminal<B>, app: &mut App, events: &mut EventHandler) -> Result<()>
+async fn run_app<B>(
+    terminal: &mut Terminal<B>,
+    app: &mut App,
+    events: &mut EventHandler,
+) -> Result<()>
 where
     B: ratatui::backend::Backend,
 {
@@ -135,7 +161,9 @@ where
                 force_restore(terminal);
                 std::process::exit(130);
             }
-            Some(Ok(Event::Key(k))) if k.kind == crossterm::event::KeyEventKind::Press => app.on_key(k).await,
+            Some(Ok(Event::Key(k))) if k.kind == crossterm::event::KeyEventKind::Press => {
+                app.on_key(k).await
+            }
             Some(Ok(Event::Mouse(m))) => app.on_mouse(m).await,
             Some(Ok(Event::Resize)) => {}
             Some(Ok(Event::Tick)) => app.on_tick().await,
@@ -143,7 +171,9 @@ where
             None => break,
             _ => {}
         }
-        if !app.running { break; }
+        if !app.running {
+            break;
+        }
     }
     Ok(())
 }

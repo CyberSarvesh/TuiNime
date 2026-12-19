@@ -19,12 +19,25 @@ const MIN_ROW_H: u16 = 7;
 
 pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     // the hero gets about a third of the height, and disappears on very short windows
-    let hero_h = if area.height >= 20 { (area.height / 3).clamp(8, 16) } else { 0 };
+    let hero_h = if area.height >= 20 {
+        (area.height / 3).clamp(8, 16)
+    } else {
+        0
+    };
     if hero_h > 0 {
-        let hero_area = Rect { x: area.x + 1, width: area.width.saturating_sub(2), height: hero_h, ..area };
+        let hero_area = Rect {
+            x: area.x + 1,
+            width: area.width.saturating_sub(2),
+            height: hero_h,
+            ..area
+        };
         hero::render(f, &app.hero, hero_area, &app.backend.cache, &app.posters, t);
     }
-    let rows_area = Rect { y: area.y + hero_h, height: area.height - hero_h, ..area };
+    let rows_area = Rect {
+        y: area.y + hero_h,
+        height: area.height - hero_h,
+        ..area
+    };
     render_rows(f, app, rows_area, t);
 }
 
@@ -41,8 +54,21 @@ fn window(rows: &[usize], active: usize, fit: usize) -> &[usize] {
 fn render_rows(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let rows = app.visible_rows();
     if rows.is_empty() {
-        let p = Paragraph::new(Span::styled("couldn't load anything — check your connection", Style::default().fg(t.text_muted).add_modifier(Modifier::ITALIC))).centered();
-        f.render_widget(p, Rect { y: area.y + area.height / 2, height: 1, ..area });
+        let p = Paragraph::new(Span::styled(
+            "couldn't load anything — check your connection",
+            Style::default()
+                .fg(t.text_muted)
+                .add_modifier(Modifier::ITALIC),
+        ))
+        .centered();
+        f.render_widget(
+            p,
+            Rect {
+                y: area.y + area.height / 2,
+                height: 1,
+                ..area
+            },
+        );
         return;
     }
     let fit = ((area.height / MIN_ROW_H) as usize).max(1);
@@ -52,13 +78,30 @@ fn render_rows(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let mut y = area.y;
     for (i, &row) in shown.iter().enumerate() {
         // the last row takes any leftover lines
-        let h = if i as u16 == n - 1 { area.y + area.height - y } else { base_h };
-        let row_area = Rect { x: area.x + 1, y, width: area.width.saturating_sub(2), height: h };
+        let h = if i as u16 == n - 1 {
+            area.y + area.height - y
+        } else {
+            base_h
+        };
+        let row_area = Rect {
+            x: area.x + 1,
+            y,
+            width: area.width.saturating_sub(2),
+            height: h,
+        };
         let style = RowStyle {
             focused: app.active_carousel == row && app.view == AppView::Browse,
             spinner: spinner_frame(app.tick),
         };
-        for (rect, index) in carousel::render(f, &app.carousels[row], row_area, style, &app.backend.cache, &app.posters, t) {
+        for (rect, index) in carousel::render(
+            f,
+            &app.carousels[row],
+            row_area,
+            style,
+            &app.backend.cache,
+            &app.posters,
+            t,
+        ) {
             add_hit(&app.hits, rect, HitTarget::Card { row, index });
         }
         y += h;

@@ -26,7 +26,10 @@ struct Recorder {
 
 impl Recorder {
     fn new() -> Self {
-        Self { term: Terminal::new(TestBackend::new(W, H)).unwrap(), frames: Vec::new() }
+        Self {
+            term: Terminal::new(TestBackend::new(W, H)).unwrap(),
+            frames: Vec::new(),
+        }
     }
 
     /// Draw the app and keep the frame on screen for `ms` milliseconds.
@@ -34,11 +37,14 @@ impl Recorder {
     fn snap(&mut self, app: &App, ms: u32, still: Option<&str>) {
         self.term.draw(|f| super::render(f, app)).unwrap();
         let cells = encode(self.term.backend().buffer());
-        self.frames.push(json!({ "ms": ms, "still": still, "cells": cells }));
+        self.frames
+            .push(json!({ "ms": ms, "still": still, "cells": cells }));
     }
 
     fn save(&self) {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("demo");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("demo");
         std::fs::create_dir_all(&dir).unwrap();
         let out = json!({ "width": W, "height": H, "frames": self.frames });
         std::fs::write(dir.join("frames.json"), out.to_string()).unwrap();
@@ -61,7 +67,12 @@ fn encode(buf: &Buffer) -> Vec<Vec<Value>> {
             (0..buf.area.width)
                 .map(|x| {
                     let c = &buf[(x, y)];
-                    json!([c.symbol(), hex(c.fg), hex(c.bg), c.modifier.contains(Modifier::BOLD)])
+                    json!([
+                        c.symbol(),
+                        hex(c.fg),
+                        hex(c.bg),
+                        c.modifier.contains(Modifier::BOLD)
+                    ])
                 })
                 .collect()
         })
@@ -83,7 +94,10 @@ async fn pump(app: &mut App, rec: &mut Recorder, mut done: impl FnMut(&App) -> b
                 rec.snap(app, 120, None); // spinner frames while waiting
             }
         }
-        assert!(tokio::time::Instant::now() < deadline, "timed out waiting for live data");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for live data"
+        );
     }
 }
 
@@ -102,7 +116,9 @@ async fn press(app: &mut App, rec: &mut Recorder, code: KeyCode, ms: u32) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "network; records the README demo"]
 async fn record_demo() {
-    let mut app = App::new(PosterRenderer::new(ratatui_image::picker::Picker::from_fontsize((10, 20))));
+    let mut app = App::new(PosterRenderer::new(
+        ratatui_image::picker::Picker::from_fontsize((10, 20)),
+    ));
     let mut rec = Recorder::new();
 
     // 1. startup: loading spinners, then live trending + seasonal rows
@@ -111,8 +127,16 @@ async fn record_demo() {
         app.on_tick().await;
         rec.snap(&app, 120, None);
     }
-    pump(&mut app, &mut rec, |a| !a.carousels[1].loading && !a.carousels[2].loading).await;
-    let covers: Vec<String> = app.carousels.iter().flat_map(|c| c.items.iter().take(8)).filter_map(|a| a.cover_image.clone()).collect();
+    pump(&mut app, &mut rec, |a| {
+        !a.carousels[1].loading && !a.carousels[2].loading
+    })
+    .await;
+    let covers: Vec<String> = app
+        .carousels
+        .iter()
+        .flat_map(|c| c.items.iter().take(8))
+        .filter_map(|a| a.cover_image.clone())
+        .collect();
     warm_posters(&app, covers).await;
     rec.snap(&app, 2200, Some("browse"));
 
@@ -132,7 +156,10 @@ async fn record_demo() {
     }
     app.search.due = Some(std::time::Instant::now());
     app.on_tick().await;
-    pump(&mut app, &mut rec, |a| !matches!(a.search.results, SearchResults::Loading)).await;
+    pump(&mut app, &mut rec, |a| {
+        !matches!(a.search.results, SearchResults::Loading)
+    })
+    .await;
     if let SearchResults::Loaded(r) = &app.search.results {
         let urls: Vec<String> = r.iter().filter_map(|a| a.cover_image.clone()).collect();
         warm_posters(&app, urls).await;
@@ -141,9 +168,20 @@ async fn record_demo() {
 
     // 4. open it: details page with the real episode list
     press(&mut app, &mut rec, KeyCode::Enter, 300).await;
-    pump(&mut app, &mut rec, |a| a.detail.as_ref().is_some_and(|d| !matches!(d.episodes, Episodes::Loading))).await;
+    pump(&mut app, &mut rec, |a| {
+        a.detail
+            .as_ref()
+            .is_some_and(|d| !matches!(d.episodes, Episodes::Loading))
+    })
+    .await;
     rec.snap(&app, 1600, None);
-    for code in [KeyCode::Right, KeyCode::Right, KeyCode::Right, KeyCode::Down, KeyCode::Right] {
+    for code in [
+        KeyCode::Right,
+        KeyCode::Right,
+        KeyCode::Right,
+        KeyCode::Down,
+        KeyCode::Right,
+    ] {
         press(&mut app, &mut rec, code, 450).await;
     }
     rec.snap(&app, 2000, Some("details"));

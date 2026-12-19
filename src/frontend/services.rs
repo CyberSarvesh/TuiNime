@@ -10,11 +10,26 @@ use crate::backend::{Anime, Catalog, Episode, EpisodeList, Streams};
 /// Results delivered from background tasks to `App::on_background`.
 pub enum BgEvent {
     Trending(Vec<Anime>),
-    Seasonal { label: String, result: Result<Vec<Anime>, String> },
-    Search { seq: u64, query: String, result: Result<Vec<Anime>, String> },
-    Episodes { anime_id: String, dub: bool, result: Result<EpisodeList, String> },
+    Seasonal {
+        label: String,
+        result: Result<Vec<Anime>, String>,
+    },
+    Search {
+        seq: u64,
+        query: String,
+        result: Result<Vec<Anime>, String>,
+    },
+    Episodes {
+        anime_id: String,
+        dub: bool,
+        result: Result<EpisodeList, String>,
+    },
     /// Streams for `anime` (and which episode, when one was picked) are ready to play.
-    Resolved { anime: Anime, episode: Option<String>, result: Result<Streams, String> },
+    Resolved {
+        anime: Anime,
+        episode: Option<String>,
+        result: Result<Streams, String>,
+    },
 }
 
 pub fn spawn_trending(catalog: Catalog, tx: UnboundedSender<BgEvent>) {
@@ -27,7 +42,10 @@ pub fn spawn_trending(catalog: Catalog, tx: UnboundedSender<BgEvent>) {
 pub fn spawn_seasonal(catalog: Catalog, tx: UnboundedSender<BgEvent>) {
     let (year, season) = current_season();
     tokio::spawn(async move {
-        let result = catalog.seasonal(year, season, 20).await.map_err(|e| format!("{e:#}"));
+        let result = catalog
+            .seasonal(year, season, 20)
+            .await
+            .map_err(|e| format!("{e:#}"));
         let label = format!("{} {year}", season.to_lowercase());
         let _ = tx.send(BgEvent::Seasonal { label, result });
     });
@@ -35,7 +53,10 @@ pub fn spawn_seasonal(catalog: Catalog, tx: UnboundedSender<BgEvent>) {
 
 pub fn spawn_search(catalog: Catalog, tx: UnboundedSender<BgEvent>, seq: u64, query: String) {
     tokio::spawn(async move {
-        let result = catalog.search(&query, 20).await.map_err(|e| format!("{e:#}"));
+        let result = catalog
+            .search(&query, 20)
+            .await
+            .map_err(|e| format!("{e:#}"));
         let _ = tx.send(BgEvent::Search { seq, query, result });
     });
 }
@@ -44,7 +65,11 @@ pub fn spawn_search(catalog: Catalog, tx: UnboundedSender<BgEvent>, seq: u64, qu
 pub fn spawn_resolve(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Anime) {
     tokio::spawn(async move {
         let result = catalog.resolve(&anime).await.map_err(|e| format!("{e:#}"));
-        let _ = tx.send(BgEvent::Resolved { anime, episode: None, result });
+        let _ = tx.send(BgEvent::Resolved {
+            anime,
+            episode: None,
+            result,
+        });
     });
 }
 
@@ -52,15 +77,32 @@ pub fn spawn_resolve(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Anim
 pub fn spawn_episodes(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Anime, dub: bool) {
     tokio::spawn(async move {
         let result = catalog.episodes(&anime).await.map_err(|e| format!("{e:#}"));
-        let _ = tx.send(BgEvent::Episodes { anime_id: anime.id, dub, result });
+        let _ = tx.send(BgEvent::Episodes {
+            anime_id: anime.id,
+            dub,
+            result,
+        });
     });
 }
 
 /// Streams for one chosen episode.
-pub fn spawn_play_episode(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Anime, provider: usize, episode: Episode) {
+pub fn spawn_play_episode(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    anime: Anime,
+    provider: usize,
+    episode: Episode,
+) {
     tokio::spawn(async move {
-        let result = catalog.streams(&anime, provider, &episode).await.map_err(|e| format!("{e:#}"));
-        let _ = tx.send(BgEvent::Resolved { anime, episode: Some(episode.label), result });
+        let result = catalog
+            .streams(&anime, provider, &episode)
+            .await
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(BgEvent::Resolved {
+            anime,
+            episode: Some(episode.label),
+            result,
+        });
     });
 }
 

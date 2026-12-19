@@ -84,17 +84,25 @@ impl ImageCache {
         if path.exists() {
             if let Ok(data) = tokio::fs::read(&path).await {
                 let bytes = Bytes::from(data);
-                self.memory.lock().await.insert(url.to_string(), bytes.clone());
+                self.memory
+                    .lock()
+                    .await
+                    .insert(url.to_string(), bytes.clone());
                 return Ok(bytes);
             }
         }
         let bytes = self.download(url).await?;
         // write to a temp file then rename, so the render thread never decodes a half-written poster
         let tmp = path.with_extension(format!("part-{}", uuid::Uuid::new_v4()));
-        if tokio::fs::write(&tmp, &bytes).await.is_ok() && tokio::fs::rename(&tmp, &path).await.is_err() {
+        if tokio::fs::write(&tmp, &bytes).await.is_ok()
+            && tokio::fs::rename(&tmp, &path).await.is_err()
+        {
             let _ = tokio::fs::remove_file(&tmp).await;
         }
-        self.memory.lock().await.insert(url.to_string(), bytes.clone());
+        self.memory
+            .lock()
+            .await
+            .insert(url.to_string(), bytes.clone());
         Ok(bytes)
     }
 
@@ -104,17 +112,23 @@ impl ImageCache {
     pub fn try_load_cached_image(&self, url: &str) -> Option<image::DynamicImage> {
         // fast path: decoded memory
         if let Ok(m) = self.decoded.try_lock() {
-            if let Some(img) = m.get(url) { return Some(img.clone()); }
+            if let Some(img) = m.get(url) {
+                return Some(img.clone());
+            }
         }
         let path = self.path_for(url);
-        if !path.exists() { return None; }
+        if !path.exists() {
+            return None;
+        }
         let data = std::fs::read(&path).ok()?;
         let img = image::load_from_memory(&data).ok()?;
         // store decoded (best effort, ignore if lock poisoned)
         if let Ok(mut m) = self.decoded.try_lock() {
             m.insert(url.to_string(), img.clone());
             // cozy eviction: keep last 32
-            if m.len() > 32 { m.clear(); }
+            if m.len() > 32 {
+                m.clear();
+            }
         }
         Some(img)
     }
@@ -148,8 +162,9 @@ impl ImageCache {
     /// Prefetch many at once (hero + visible carousel).
     pub fn prefetch_many(&self, urls: Vec<String>) {
         for u in urls {
-            if !u.is_empty() { self.prefetch(u); }
+            if !u.is_empty() {
+                self.prefetch(u);
+            }
         }
     }
-
 }

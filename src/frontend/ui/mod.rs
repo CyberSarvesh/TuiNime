@@ -28,12 +28,24 @@ pub fn render(f: &mut Frame, app: &App) {
         return;
     }
     let header = Rect { height: 1, ..area };
-    let footer = Rect { y: area.y + area.height - 1, height: 1, ..area };
-    let body = Rect { y: area.y + 1, height: area.height - 2, ..area };
+    let footer = Rect {
+        y: area.y + area.height - 1,
+        height: 1,
+        ..area
+    };
+    let body = Rect {
+        y: area.y + 1,
+        height: area.height - 2,
+        ..area
+    };
 
     render_header(f, app, header, t);
     // full-screen base: the player popup sits over whichever screen started playback
-    let base = if app.view == AppView::Player { app.player_return } else { app.view };
+    let base = if app.view == AppView::Player {
+        app.player_return
+    } else {
+        app.view
+    };
     match base {
         AppView::Detail => screens::detail::render(f, app, body, t),
         AppView::Search => screens::search::render(f, app, body, t),
@@ -52,11 +64,20 @@ fn render_header(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let bar = Style::default().bg(t.surface).fg(t.text);
     f.render_widget(Block::default().style(bar), area);
     let brand = Line::from(vec![
-        Span::styled(" ฅ tuinime ", Style::default().fg(t.accent).add_modifier(Modifier::BOLD)),
-        Span::styled(format!(" {}", view_name(app.view)), Style::default().fg(t.text_muted)),
+        Span::styled(
+            " ฅ tuinime ",
+            Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" {}", view_name(app.view)),
+            Style::default().fg(t.text_muted),
+        ),
     ]);
     f.render_widget(Paragraph::new(brand), area);
-    let theme = Span::styled(format!("{} theme ", t.name()), Style::default().fg(t.text_muted));
+    let theme = Span::styled(
+        format!("{} theme ", t.name()),
+        Style::default().fg(t.text_muted),
+    );
     f.render_widget(Paragraph::new(theme).right_aligned(), area);
 }
 
@@ -86,17 +107,35 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         StatusKind::Error => ("✗", t.error),
         StatusKind::Info => ("•", t.text_muted),
     };
-    let text_color = if app.status.kind == StatusKind::Error { t.error } else { t.text_dim };
+    let text_color = if app.status.kind == StatusKind::Error {
+        t.error
+    } else {
+        t.text_dim
+    };
     let status = Line::from(vec![
-        Span::styled(format!(" {icon} "), Style::default().fg(color).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!(" {icon} "),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        ),
         Span::styled(app.status.text.clone(), Style::default().fg(text_color)),
     ]);
-    let hint = if app.show_help { "esc close" } else { hints(app.view) };
+    let hint = if app.show_help {
+        "esc close"
+    } else {
+        hints(app.view)
+    };
     let hint_w = hint.chars().count() as u16 + 1;
     let status_w = status.width() as u16;
     // hints only when they fit next to the status; the status always wins
     if area.width >= status_w + hint_w + 2 {
-        f.render_widget(Paragraph::new(Span::styled(format!("{hint} "), Style::default().fg(t.text_muted))).right_aligned(), area);
+        f.render_widget(
+            Paragraph::new(Span::styled(
+                format!("{hint} "),
+                Style::default().fg(t.text_muted),
+            ))
+            .right_aligned(),
+            area,
+        );
     }
     f.render_widget(Paragraph::new(status), area);
 }
@@ -111,14 +150,24 @@ pub(crate) mod testkit {
     use crate::frontend::widgets::poster::PosterRenderer;
 
     pub fn app() -> App {
-        App::new(PosterRenderer::new(ratatui_image::picker::Picker::from_fontsize((8, 16))))
+        App::new(PosterRenderer::new(
+            ratatui_image::picker::Picker::from_fontsize((8, 16)),
+        ))
     }
 
     pub fn anime(title: &str) -> Anime {
         Anime {
-            id: title.into(), title: title.into(), description: None, cover_image: None,
-            banner_image: None, score: None, year: None, episodes: None, status: None,
-            genres: vec![], alt_titles: vec![],
+            id: title.into(),
+            title: title.into(),
+            description: None,
+            cover_image: None,
+            banner_image: None,
+            score: None,
+            year: None,
+            episodes: None,
+            status: None,
+            genres: vec![],
+            alt_titles: vec![],
         }
     }
 
@@ -141,7 +190,13 @@ pub(crate) mod testkit {
         term.draw(|f| super::render(f, app)).unwrap();
         let buf = term.backend().buffer();
         (0..h)
-            .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string())
+            .map(|y| {
+                (0..w)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -162,10 +217,18 @@ mod screen_tests {
 
     async fn loaded_app() -> crate::frontend::app::App {
         let mut a = app();
-        let trending = (0..12).map(|i| rich(&format!("Trending Show {i}"), i)).collect();
+        let trending = (0..12)
+            .map(|i| rich(&format!("Trending Show {i}"), i))
+            .collect();
         a.on_background(BgEvent::Trending(trending)).await;
-        let season = (0..8).map(|i| rich(&format!("Season Pick {i}"), i)).collect();
-        a.on_background(BgEvent::Seasonal { label: "fall 2026".into(), result: Ok(season) }).await;
+        let season = (0..8)
+            .map(|i| rich(&format!("Season Pick {i}"), i))
+            .collect();
+        a.on_background(BgEvent::Seasonal {
+            label: "fall 2026".into(),
+            result: Ok(season),
+        })
+        .await;
         a
     }
 
@@ -176,7 +239,10 @@ mod screen_tests {
         show("browse while loading (100x30)", &s);
         assert!(s.contains("welcome home"));
         assert!(s.contains("loading…"));
-        assert!(!s.contains("continue watching"), "empty continue row should be hidden");
+        assert!(
+            !s.contains("continue watching"),
+            "empty continue row should be hidden"
+        );
     }
 
     #[tokio::test]
@@ -184,7 +250,10 @@ mod screen_tests {
         let a = loaded_app().await;
         let s = draw(&a, 140, 42);
         show("browse loaded (140x42)", &s);
-        assert!(s.contains("Trending Show 0"), "hero shows the selected show");
+        assert!(
+            s.contains("Trending Show 0"),
+            "hero shows the selected show"
+        );
         assert!(s.contains("airing"));
         assert!(s.contains("Action · Fantasy"));
         assert!(s.contains("trending now 1/12"));
@@ -199,7 +268,10 @@ mod screen_tests {
         let s = draw(&a, 70, 20);
         show("browse small (70x20) with error", &s);
         assert!(s.contains("✗ search failed"));
-        assert!(!s.contains("⏎ details"), "hints drop out before the status does");
+        assert!(
+            !s.contains("⏎ details"),
+            "hints drop out before the status does"
+        );
         assert!(!s.contains("welcome"), "hero hides on short windows");
     }
 
@@ -213,10 +285,10 @@ mod screen_tests {
         }
     }
 
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use crate::backend::{Episode, EpisodeList};
     use crate::frontend::app::AppView;
     use crate::frontend::state::Episodes;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
@@ -228,7 +300,13 @@ mod screen_tests {
             source: "hianime.at",
             show: "Trending Show Zero (romaji)".into(),
             episodes: (1..=n)
-                .map(|i| Episode { id: format!("x:{i}"), number: i, label: i.to_string(), title: None, thumbnail: None })
+                .map(|i| Episode {
+                    id: format!("x:{i}"),
+                    number: i,
+                    label: i.to_string(),
+                    title: None,
+                    thumbnail: None,
+                })
                 .collect(),
         }
     }
@@ -237,7 +315,12 @@ mod screen_tests {
         let mut a = loaded_app().await;
         a.on_key(key(KeyCode::Enter)).await;
         let id = a.detail.as_ref().unwrap().anime.id.clone();
-        a.on_background(BgEvent::Episodes { anime_id: id, dub: false, result: Ok(episodes(n)) }).await;
+        a.on_background(BgEvent::Episodes {
+            anime_id: id,
+            dub: false,
+            result: Ok(episodes(n)),
+        })
+        .await;
         a
     }
 
@@ -283,12 +366,28 @@ mod screen_tests {
         let mut a = detail_app(12).await;
         a.on_key(key(KeyCode::Char('s'))).await;
         assert!(a.dub);
-        assert!(matches!(a.detail.as_ref().unwrap().episodes, Episodes::Loading));
+        assert!(matches!(
+            a.detail.as_ref().unwrap().episodes,
+            Episodes::Loading
+        ));
         // a late "sub" answer must not replace the pending "dub" list
         let id = a.detail.as_ref().unwrap().anime.id.clone();
-        a.on_background(BgEvent::Episodes { anime_id: id.clone(), dub: false, result: Ok(episodes(12)) }).await;
-        assert!(matches!(a.detail.as_ref().unwrap().episodes, Episodes::Loading));
-        a.on_background(BgEvent::Episodes { anime_id: id, dub: true, result: Ok(episodes(5)) }).await;
+        a.on_background(BgEvent::Episodes {
+            anime_id: id.clone(),
+            dub: false,
+            result: Ok(episodes(12)),
+        })
+        .await;
+        assert!(matches!(
+            a.detail.as_ref().unwrap().episodes,
+            Episodes::Loading
+        ));
+        a.on_background(BgEvent::Episodes {
+            anime_id: id,
+            dub: true,
+            result: Ok(episodes(5)),
+        })
+        .await;
         assert_eq!(a.detail.as_ref().unwrap().episode_count(), 5);
         assert!(draw(&a, 120, 36).contains("episodes · dub · 5"));
     }
@@ -298,7 +397,12 @@ mod screen_tests {
         let mut a = loaded_app().await;
         a.on_key(key(KeyCode::Enter)).await;
         let id = a.detail.as_ref().unwrap().anime.id.clone();
-        a.on_background(BgEvent::Episodes { anime_id: id, dub: false, result: Err("no stream provider has Trending Show 0".into()) }).await;
+        a.on_background(BgEvent::Episodes {
+            anime_id: id,
+            dub: false,
+            result: Err("no stream provider has Trending Show 0".into()),
+        })
+        .await;
         let s = draw(&a, 100, 30);
         show("details when episodes fail (100x30)", &s);
         assert!(s.contains("couldn't load episodes"));
@@ -349,11 +453,21 @@ mod screen_tests {
         assert!(draw(&a, 100, 30).contains("searching…"));
 
         // an older search answering late is ignored
-        a.on_background(BgEvent::Search { seq: 0, query: "jo".into(), result: Ok(vec![rich("Wrong", 0)]) }).await;
+        a.on_background(BgEvent::Search {
+            seq: 0,
+            query: "jo".into(),
+            result: Ok(vec![rich("Wrong", 0)]),
+        })
+        .await;
         assert!(matches!(a.search.results, SearchResults::Loading));
 
         let results = (0..6).map(|i| rich(&format!("JoJo Part {i}"), i)).collect();
-        a.on_background(BgEvent::Search { seq: 1, query: "jojo q".into(), result: Ok(results) }).await;
+        a.on_background(BgEvent::Search {
+            seq: 1,
+            query: "jojo q".into(),
+            result: Ok(results),
+        })
+        .await;
         a.on_key(key(KeyCode::Down)).await;
         let s = draw(&a, 100, 30);
         show("search results, second highlighted (100x30)", &s);
@@ -365,7 +479,11 @@ mod screen_tests {
         assert_eq!(a.detail.as_ref().unwrap().anime.title, "JoJo Part 1");
         assert_eq!(a.recent_searches, vec!["jojo q".to_string()]);
         a.on_key(key(KeyCode::Esc)).await;
-        assert_eq!(a.view, AppView::Search, "esc from details goes back to the results");
+        assert_eq!(
+            a.view,
+            AppView::Search,
+            "esc from details goes back to the results"
+        );
 
         a.on_key(key(KeyCode::Esc)).await; // clears the box
         assert!(a.search.query.is_empty() && a.view == AppView::Search);
@@ -387,11 +505,19 @@ mod screen_tests {
         a.on_key(key(KeyCode::Char('/'))).await;
         type_text(&mut a, "x").await;
         fire_debounce(&mut a).await;
-        assert!(!matches!(a.search.results, SearchResults::Loading), "one letter is too short for live search");
+        assert!(
+            !matches!(a.search.results, SearchResults::Loading),
+            "one letter is too short for live search"
+        );
         type_text(&mut a, "y").await;
         fire_debounce(&mut a).await;
         let seq = a.search.seq;
-        a.on_background(BgEvent::Search { seq, query: "xy".into(), result: Err("AniList http 500".into()) }).await;
+        a.on_background(BgEvent::Search {
+            seq,
+            query: "xy".into(),
+            result: Err("AniList http 500".into()),
+        })
+        .await;
         let s = draw(&a, 90, 24);
         show("search failure (90x24)", &s);
         assert!(s.contains("search failed: AniList http 500"));
@@ -404,8 +530,15 @@ mod screen_tests {
         type_text(&mut a, "show").await;
         fire_debounce(&mut a).await;
         let seq = a.search.seq;
-        a.on_background(BgEvent::Search { seq, query: "show".into(), result: Ok((0..40).map(|i| rich("S", i)).collect()) }).await;
-        for _ in 0..30 { a.on_key(key(KeyCode::Down)).await; }
+        a.on_background(BgEvent::Search {
+            seq,
+            query: "show".into(),
+            result: Ok((0..40).map(|i| rich("S", i)).collect()),
+        })
+        .await;
+        for _ in 0..30 {
+            a.on_key(key(KeyCode::Down)).await;
+        }
         for w in [1, 5, 10, 11, 30, 80, 200] {
             for h in [1, 3, 4, 5, 8, 20, 60] {
                 draw(&a, w, h);
@@ -420,7 +553,9 @@ mod screen_tests {
         assert!(a.show_help);
         let s = draw(&a, 100, 44);
         show("help popup (100x44)", &s);
-        assert!(s.contains("keys") && s.contains("switch sub ↔ dub") && s.contains("esc or ? to close"));
+        assert!(
+            s.contains("keys") && s.contains("switch sub ↔ dub") && s.contains("esc or ? to close")
+        );
         a.on_key(key(KeyCode::Char('q'))).await; // closes help, does not quit
         assert!(!a.show_help && a.running);
 
@@ -438,7 +573,9 @@ mod screen_tests {
 
     #[tokio::test]
     async fn settings_and_history_survive_a_restart() {
-        let path = std::env::temp_dir().join(format!("tuinime-test-{}", uuid::Uuid::new_v4())).join("state.json");
+        let path = std::env::temp_dir()
+            .join(format!("tuinime-test-{}", uuid::Uuid::new_v4()))
+            .join("state.json");
         let mut a = detail_app(3).await;
         a.restore(path.clone()); // nothing saved yet → defaults
         a.on_key(key(KeyCode::Char('s'))).await; // dub on (saves)
@@ -460,7 +597,11 @@ mod screen_tests {
     /// Left-click the middle of the area recorded for `target` in the last frame.
     async fn click(a: &mut crate::frontend::app::App, target: HitTarget) {
         let hits = a.hits.take();
-        let rect = hits.iter().find(|(_, t)| *t == target).map(|(r, _)| *r).unwrap_or_else(|| panic!("{target:?} not on screen"));
+        let rect = hits
+            .iter()
+            .find(|(_, t)| *t == target)
+            .map(|(r, _)| *r)
+            .unwrap_or_else(|| panic!("{target:?} not on screen"));
         a.hits.set(hits);
         let ev = crossterm::event::MouseEvent {
             kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
@@ -475,7 +616,10 @@ mod screen_tests {
     async fn clicking_selects_then_opens() {
         let mut a = loaded_app().await;
         draw(&a, 140, 42);
-        let card = HitTarget::Card { row: crate::frontend::app::ROW_SEASON, index: 2 };
+        let card = HitTarget::Card {
+            row: crate::frontend::app::ROW_SEASON,
+            index: 2,
+        };
         click(&mut a, card).await;
         assert_eq!(a.active_carousel, crate::frontend::app::ROW_SEASON);
         assert_eq!(a.carousels[crate::frontend::app::ROW_SEASON].selected, 2);
@@ -486,13 +630,21 @@ mod screen_tests {
         assert_eq!(a.detail.as_ref().unwrap().anime.title, "Season Pick 2");
 
         let id = a.detail.as_ref().unwrap().anime.id.clone();
-        a.on_background(BgEvent::Episodes { anime_id: id, dub: false, result: Ok(episodes(24)) }).await;
+        a.on_background(BgEvent::Episodes {
+            anime_id: id,
+            dub: false,
+            result: Ok(episodes(24)),
+        })
+        .await;
         draw(&a, 140, 42);
         click(&mut a, HitTarget::Episode(7)).await;
         assert_eq!(a.detail.as_ref().unwrap().selected, 7);
         assert!(draw(&a, 140, 42).contains("▶ episode 8"));
         click(&mut a, HitTarget::Episode(7)).await; // second click plays it
-        assert!(a.status.text.contains("looking up streams for Season Pick 2 episode 8"));
+        assert!(a
+            .status
+            .text
+            .contains("looking up streams for Season Pick 2 episode 8"));
     }
 
     #[tokio::test]
@@ -502,7 +654,12 @@ mod screen_tests {
         type_text(&mut a, "pick").await;
         fire_debounce(&mut a).await;
         let seq = a.search.seq;
-        a.on_background(BgEvent::Search { seq, query: "pick".into(), result: Ok((0..5).map(|i| rich(&format!("Pick {i}"), i)).collect()) }).await;
+        a.on_background(BgEvent::Search {
+            seq,
+            query: "pick".into(),
+            result: Ok((0..5).map(|i| rich(&format!("Pick {i}"), i)).collect()),
+        })
+        .await;
         draw(&a, 100, 30);
         click(&mut a, HitTarget::SearchResult(3)).await;
         assert_eq!(a.search.selected, 3);
@@ -515,9 +672,16 @@ mod screen_tests {
         draw(&a, 100, 30);
         let before = a.detail.as_ref().unwrap().selected;
         let ev = crossterm::event::MouseEvent {
-            kind: crossterm::event::MouseEventKind::ScrollDown, column: 50, row: 15, modifiers: KeyModifiers::NONE,
+            kind: crossterm::event::MouseEventKind::ScrollDown,
+            column: 50,
+            row: 15,
+            modifiers: KeyModifiers::NONE,
         };
         a.on_mouse(ev).await;
-        assert_eq!(a.detail.as_ref().unwrap().selected, before, "mouse is ignored while help is open");
+        assert_eq!(
+            a.detail.as_ref().unwrap().selected,
+            before,
+            "mouse is ignored while help is open"
+        );
     }
 }

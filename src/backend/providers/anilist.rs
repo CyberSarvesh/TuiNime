@@ -53,7 +53,11 @@ impl AniListClient {
             id: m.id.to_string(),
             title: title.clone(),
             description: m.description.clone().map(|d| strip_html(&d)),
-            cover_image: m.cover_image.extra_large.clone().or(m.cover_image.large.clone()),
+            cover_image: m
+                .cover_image
+                .extra_large
+                .clone()
+                .or(m.cover_image.large.clone()),
             banner_image: m.banner_image.clone(),
             score: m.average_score.map(|s| s.clamp(0, 100) as u8),
             year: m.season_year,
@@ -92,8 +96,8 @@ impl MetadataProvider for AniListClient {
             }
         "#;
         let v = self.query(q, json!({ "perPage": limit })).await?;
-        let media: Vec<AnilistMedia> = serde_json::from_value(v["data"]["Page"]["media"].clone())
-            .context("parse trending")?;
+        let media: Vec<AnilistMedia> =
+            serde_json::from_value(v["data"]["Page"]["media"].clone()).context("parse trending")?;
         Ok(media.iter().map(Self::map_media).collect())
     }
 
@@ -117,10 +121,13 @@ impl MetadataProvider for AniListClient {
             }
         "#;
         let v = self
-            .query(q, json!({ "perPage": limit, "season": season.to_uppercase(), "year": year }))
+            .query(
+                q,
+                json!({ "perPage": limit, "season": season.to_uppercase(), "year": year }),
+            )
             .await?;
-        let media: Vec<AnilistMedia> = serde_json::from_value(v["data"]["Page"]["media"].clone())
-            .context("parse seasonal")?;
+        let media: Vec<AnilistMedia> =
+            serde_json::from_value(v["data"]["Page"]["media"].clone()).context("parse seasonal")?;
         Ok(media.iter().map(Self::map_media).collect())
     }
 
@@ -146,11 +153,10 @@ impl MetadataProvider for AniListClient {
         let v = self
             .query(q, json!({ "search": query, "perPage": limit }))
             .await?;
-        let media: Vec<AnilistMedia> = serde_json::from_value(v["data"]["Page"]["media"].clone())
-            .context("parse search")?;
+        let media: Vec<AnilistMedia> =
+            serde_json::from_value(v["data"]["Page"]["media"].clone()).context("parse search")?;
         Ok(media.iter().map(Self::map_media).collect())
     }
-
 }
 
 impl Default for AniListClient {
@@ -231,6 +237,9 @@ mod tests {
 
     #[test]
     fn strips_tags_and_decodes_entities() {
-        assert_eq!(strip_html("<i>Tom &amp; Jerry</i> &quot;hi&quot;"), "Tom & Jerry \"hi\"");
+        assert_eq!(
+            strip_html("<i>Tom &amp; Jerry</i> &quot;hi&quot;"),
+            "Tom & Jerry \"hi\""
+        );
     }
 }

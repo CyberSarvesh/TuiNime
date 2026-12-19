@@ -23,7 +23,10 @@ pub struct PosterRenderer {
 
 impl PosterRenderer {
     pub fn new(picker: Picker) -> Self {
-        Self { picker, states: RefCell::new(HashMap::new()) }
+        Self {
+            picker,
+            states: RefCell::new(HashMap::new()),
+        }
     }
 
     /// Draw the poster for `url` into `area` if it is already on disk.
@@ -35,7 +38,9 @@ impl PosterRenderer {
         let key = (url.to_string(), area.width, area.height);
         let mut states = self.states.borrow_mut();
         if !states.contains_key(&key) {
-            let Some(img) = cache.try_load_cached_image(url) else { return false };
+            let Some(img) = cache.try_load_cached_image(url) else {
+                return false;
+            };
             if states.len() >= MAX_CACHED_STATES {
                 states.clear();
             }

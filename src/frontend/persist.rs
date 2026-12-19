@@ -43,7 +43,8 @@ pub fn save(path: &Path, saved: &Saved) -> Result<()> {
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(saved)?).with_context(|| format!("write {}", tmp.display()))?;
+    std::fs::write(&tmp, serde_json::to_vec_pretty(saved)?)
+        .with_context(|| format!("write {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("replace {}", path.display()))?;
     Ok(())
 }
@@ -54,7 +55,9 @@ mod tests {
     use crate::frontend::ui::testkit::anime;
 
     fn temp_path() -> PathBuf {
-        std::env::temp_dir().join(format!("tuinime-test-{}", uuid::Uuid::new_v4())).join("state.json")
+        std::env::temp_dir()
+            .join(format!("tuinime-test-{}", uuid::Uuid::new_v4()))
+            .join("state.json")
     }
 
     #[test]
@@ -77,7 +80,13 @@ mod tests {
         assert_eq!(load(&path), Saved::default());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, r#"{"dub": true}"#).unwrap();
-        assert_eq!(load(&path), Saved { dub: true, ..Saved::default() });
+        assert_eq!(
+            load(&path),
+            Saved {
+                dub: true,
+                ..Saved::default()
+            }
+        );
         std::fs::write(&path, "not json {").unwrap();
         assert_eq!(load(&path), Saved::default());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());

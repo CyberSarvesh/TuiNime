@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ThemeKind {
     #[default]
-    Cozy,   // warm paper / cafe — current default
+    Cozy, // warm paper / cafe — current default
     Midnight, // cooler, higher contrast
-    Paper,  // light cozy
+    Paper,    // light cozy
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,5 +159,7 @@ impl Theme {
 }
 
 impl Default for Theme {
-    fn default() -> Self { Self::cozy() }
+    fn default() -> Self {
+        Self::cozy()
+    }
 }

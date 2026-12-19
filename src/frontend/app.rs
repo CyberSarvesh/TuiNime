@@ -11,7 +11,9 @@ use crate::frontend::widgets::poster::PosterRenderer;
 
 // re-export for `crate::frontend::app::AppView` compat (old import path)
 pub use crate::frontend::state::AppView;
-use crate::frontend::state::{remember_search, DetailState, Episodes, HitTarget, Hits, SearchResults, SearchState, Status};
+use crate::frontend::state::{
+    remember_search, DetailState, Episodes, HitTarget, Hits, SearchResults, SearchState, Status,
+};
 
 pub const ROW_CONTINUE: usize = 0;
 pub const ROW_TRENDING: usize = 1;
@@ -67,13 +69,29 @@ impl App {
         carousels[ROW_SEASON].loading = true;
         let (bg_tx, bg_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
-            running: true, view: AppView::Browse,
-            active_carousel: ROW_TRENDING, carousels, hero: HeroState::default(),
-            search: SearchState::default(), recent_searches: Vec::new(),
-            status: Status::info("welcome"), tick: 0,
-            backend, theme: Theme::cozy(), posters, now_playing: None,
-            detail: None, dub: false, player_return: AppView::Browse, show_help: false, hits: Hits::default(),
-            resolving: None, detail_return: AppView::Browse, state_path: None, bg_tx, bg_rx,
+            running: true,
+            view: AppView::Browse,
+            active_carousel: ROW_TRENDING,
+            carousels,
+            hero: HeroState::default(),
+            search: SearchState::default(),
+            recent_searches: Vec::new(),
+            status: Status::info("welcome"),
+            tick: 0,
+            backend,
+            theme: Theme::cozy(),
+            posters,
+            now_playing: None,
+            detail: None,
+            dub: false,
+            player_return: AppView::Browse,
+            show_help: false,
+            hits: Hits::default(),
+            resolving: None,
+            detail_return: AppView::Browse,
+            state_path: None,
+            bg_tx,
+            bg_rx,
         }
     }
 
@@ -97,7 +115,11 @@ impl App {
             theme: self.theme.kind,
             dub: self.dub,
             recent_searches: self.recent_searches.clone(),
-            continue_watching: self.carousels.get(ROW_CONTINUE).map(|r| r.items.clone()).unwrap_or_default(),
+            continue_watching: self
+                .carousels
+                .get(ROW_CONTINUE)
+                .map(|r| r.items.clone())
+                .unwrap_or_default(),
         };
         if let Err(e) = persist::save(path, &saved) {
             tracing::warn!("couldn't save state: {e:#}");
@@ -106,7 +128,10 @@ impl App {
 
     pub fn cycle_theme(&mut self) {
         let kinds = Theme::all_kinds();
-        let i = kinds.iter().position(|k| *k == self.theme.kind).unwrap_or(0);
+        let i = kinds
+            .iter()
+            .position(|k| *k == self.theme.kind)
+            .unwrap_or(0);
         let next = kinds[(i + 1) % kinds.len()];
         self.theme = Theme::from_kind(next);
         self.status = Status::info(format!("theme → {}", self.theme.name()));
@@ -137,7 +162,10 @@ impl App {
             BgEvent::Seasonal { label, result } => {
                 if let Some(row) = self.carousels.get_mut(ROW_SEASON) {
                     match result {
-                        Ok(list) => { row.title = format!("Popular This Season ({label})"); row.set_items(list); }
+                        Ok(list) => {
+                            row.title = format!("Popular This Season ({label})");
+                            row.set_items(list);
+                        }
                         Err(e) => {
                             tracing::warn!("seasonal fetch failed: {e}");
                             row.set_items(Vec::new()); // stop the spinner; the empty row hides
@@ -153,7 +181,8 @@ impl App {
                 self.search.selected = 0;
                 match result {
                     Ok(results) => {
-                        self.status = Status::info(format!("{} results for \"{query}\"", results.len()));
+                        self.status =
+                            Status::info(format!("{} results for \"{query}\"", results.len()));
                         self.search.results = SearchResults::Loaded(results);
                     }
                     Err(e) => {
@@ -162,24 +191,39 @@ impl App {
                     }
                 }
             }
-            BgEvent::Episodes { anime_id, dub, result } => {
-                let Some(d) = self.detail.as_mut() else { return };
+            BgEvent::Episodes {
+                anime_id,
+                dub,
+                result,
+            } => {
+                let Some(d) = self.detail.as_mut() else {
+                    return;
+                };
                 if d.anime.id != anime_id || dub != self.dub {
                     return; // the user moved on to another show or language
                 }
                 d.selected = 0;
                 d.episodes = match result {
                     Ok(list) => {
-                        self.status = Status::info(format!("{} episodes ({})", list.episodes.len(), if dub { "dub" } else { "sub" }));
+                        self.status = Status::info(format!(
+                            "{} episodes ({})",
+                            list.episodes.len(),
+                            if dub { "dub" } else { "sub" }
+                        ));
                         Episodes::Loaded(list)
                     }
                     Err(e) => {
-                        self.status = Status::error(format!("couldn't load episodes: {}", short(&e)));
+                        self.status =
+                            Status::error(format!("couldn't load episodes: {}", short(&e)));
                         Episodes::Failed(short(&e))
                     }
                 };
             }
-            BgEvent::Resolved { anime, episode, result } => {
+            BgEvent::Resolved {
+                anime,
+                episode,
+                result,
+            } => {
                 self.resolving = None;
                 let title = match &episode {
                     Some(ep) => format!("{} — episode {ep}", anime.title),
@@ -188,7 +232,12 @@ impl App {
                 match result {
                     Ok(streams) if !streams.sources.is_empty() => {
                         // sources arrive sorted best-quality first
-                        match self.backend.player_mut().play(&streams.sources[0], &title).await {
+                        match self
+                            .backend
+                            .player_mut()
+                            .play(&streams.sources[0], &title)
+                            .await
+                        {
                             Ok(()) => {
                                 if self.view != AppView::Player {
                                     self.player_return = self.view;
@@ -197,15 +246,28 @@ impl App {
                                 self.now_playing = Some(title.clone());
                                 self.status = Status::info(match streams.failed.as_slice() {
                                     [] => format!("playing {title} · {}", streams.source),
-                                    failed => format!("playing {title} · {} ({} didn't work)", streams.source, failed.join(", ")),
+                                    failed => format!(
+                                        "playing {title} · {} ({} didn't work)",
+                                        streams.source,
+                                        failed.join(", ")
+                                    ),
                                 });
                                 self.add_continue_watching(anime);
                             }
-                            Err(e) => self.status = Status::error(format!("mpv failed: {}", short(&format!("{e:#}")))),
+                            Err(e) => {
+                                self.status = Status::error(format!(
+                                    "mpv failed: {}",
+                                    short(&format!("{e:#}"))
+                                ))
+                            }
                         }
                     }
-                    Ok(_) => self.status = Status::error(format!("no streams found for {}", anime.title)),
-                    Err(e) => self.status = Status::error(format!("couldn't get streams: {}", short(&e))),
+                    Ok(_) => {
+                        self.status = Status::error(format!("no streams found for {}", anime.title))
+                    }
+                    Err(e) => {
+                        self.status = Status::error(format!("couldn't get streams: {}", short(&e)))
+                    }
                 }
             }
         }
@@ -228,13 +290,21 @@ impl App {
             return;
         }
         if self.show_help {
-            if matches!(key.code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') | KeyCode::F(1) | KeyCode::Enter) {
+            if matches!(
+                key.code,
+                KeyCode::Esc
+                    | KeyCode::Char('?')
+                    | KeyCode::Char('q')
+                    | KeyCode::F(1)
+                    | KeyCode::Enter
+            ) {
                 self.show_help = false;
             }
             return;
         }
         // `?` is a letter on the search screen, so F1 opens help there
-        let help_key = key.code == KeyCode::F(1) || (key.code == KeyCode::Char('?') && self.view != AppView::Search);
+        let help_key = key.code == KeyCode::F(1)
+            || (key.code == KeyCode::Char('?') && self.view != AppView::Search);
         if help_key {
             self.show_help = true;
             return;
@@ -250,7 +320,9 @@ impl App {
     async fn on_key_browse(&mut self, key: KeyEvent) {
         match key.code {
             // `q` quits only from browse — in search it is a letter, in overlays it means "back"
-            KeyCode::Char('q') => { self.running = false; }
+            KeyCode::Char('q') => {
+                self.running = false;
+            }
             KeyCode::Char('/') => self.view = AppView::Search,
             KeyCode::Up | KeyCode::Char('k') => self.move_row(false),
             KeyCode::Down | KeyCode::Char('j') => self.move_row(true),
@@ -274,7 +346,9 @@ impl App {
         };
         let cols = d.grid_cols.get().max(1) as isize;
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => self.view = self.detail_return,
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => {
+                self.view = self.detail_return
+            }
             KeyCode::Left | KeyCode::Char('h') => d.move_by(-1),
             KeyCode::Right | KeyCode::Char('l') => d.move_by(1),
             KeyCode::Up | KeyCode::Char('k') => d.move_by(-cols),
@@ -284,15 +358,22 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') => d.selected = 0,
             KeyCode::End | KeyCode::Char('G') => d.selected = d.episode_count().saturating_sub(1),
             KeyCode::Char(']') => d.desc_scroll = (d.desc_scroll + 1).min(d.desc_max.get()),
-            KeyCode::Char('[') => d.desc_scroll = d.desc_scroll.min(d.desc_max.get()).saturating_sub(1),
+            KeyCode::Char('[') => {
+                d.desc_scroll = d.desc_scroll.min(d.desc_max.get()).saturating_sub(1)
+            }
             KeyCode::Char('s') => {
                 self.dub = !self.dub;
                 self.backend.catalog().set_dub(self.dub);
-                self.status = Status::busy(format!("switched to {} — loading episodes…", if self.dub { "dub" } else { "sub" }));
+                self.status = Status::busy(format!(
+                    "switched to {} — loading episodes…",
+                    if self.dub { "dub" } else { "sub" }
+                ));
                 self.reload_episodes();
                 self.save_state();
             }
-            KeyCode::Char('r') if matches!(d.episodes, Episodes::Failed(_)) => self.reload_episodes(),
+            KeyCode::Char('r') if matches!(d.episodes, Episodes::Failed(_)) => {
+                self.reload_episodes()
+            }
             KeyCode::Enter | KeyCode::Char('p') => self.play_detail_episode(),
             _ => {}
         }
@@ -315,7 +396,12 @@ impl App {
         if let Some(d) = self.detail.as_mut() {
             d.episodes = Episodes::Loading;
             d.selected = 0;
-            services::spawn_episodes(self.backend.catalog(), self.bg_tx.clone(), d.anime.clone(), self.dub);
+            services::spawn_episodes(
+                self.backend.catalog(),
+                self.bg_tx.clone(),
+                d.anime.clone(),
+                self.dub,
+            );
         }
     }
 
@@ -326,7 +412,9 @@ impl App {
             self.status = Status::error("no episodes to play yet");
             return;
         };
-        let Some(ep) = list.episodes.get(d.selected).cloned() else { return };
+        let Some(ep) = list.episodes.get(d.selected).cloned() else {
+            return;
+        };
         if let Some(t) = &self.resolving {
             self.status = Status::busy(format!("still looking up streams for {t}…"));
             return;
@@ -334,7 +422,13 @@ impl App {
         let label = format!("{} episode {}", d.anime.title, ep.label);
         self.status = Status::busy(format!("looking up streams for {label}…"));
         self.resolving = Some(label);
-        services::spawn_play_episode(self.backend.catalog(), self.bg_tx.clone(), d.anime.clone(), list.provider, ep);
+        services::spawn_play_episode(
+            self.backend.catalog(),
+            self.bg_tx.clone(),
+            d.anime.clone(),
+            list.provider,
+            ep,
+        );
     }
 
     fn on_key_search(&mut self, key: KeyEvent) {
@@ -359,7 +453,11 @@ impl App {
                 self.search.query.pop();
                 self.search.edited(std::time::Instant::now());
             }
-            KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
                 self.search.query.push(c);
                 self.search.edited(std::time::Instant::now());
             }
@@ -371,8 +469,12 @@ impl App {
     /// or search right away if results aren't in yet.
     fn search_enter(&mut self) {
         match &self.search.results {
-            SearchResults::Loaded(r) if !r.is_empty() && self.search.sent == self.search.query.trim() => {
-                let Some(anime) = r.get(self.search.selected).cloned() else { return };
+            SearchResults::Loaded(r)
+                if !r.is_empty() && self.search.sent == self.search.query.trim() =>
+            {
+                let Some(anime) = r.get(self.search.selected).cloned() else {
+                    return;
+                };
                 remember_search(&mut self.recent_searches, &self.search.query);
                 self.save_state();
                 self.open_detail(anime);
@@ -399,7 +501,12 @@ impl App {
         self.search.results = SearchResults::Loading;
         self.search.selected = 0;
         self.status = Status::busy(format!("searching \"{q}\"…"));
-        services::spawn_search(self.backend.catalog(), self.bg_tx.clone(), self.search.seq, q);
+        services::spawn_search(
+            self.backend.catalog(),
+            self.bg_tx.clone(),
+            self.search.seq,
+            q,
+        );
     }
 
     async fn on_key_player(&mut self, key: KeyEvent) {
@@ -430,7 +537,9 @@ impl App {
                 let down = matches!(event.kind, MouseEventKind::ScrollDown);
                 match self.view {
                     AppView::Browse => self.scroll(down),
-                    AppView::Search => self.search.move_by(if down { 1 } else { -1 }, &self.recent_searches),
+                    AppView::Search => self
+                        .search
+                        .move_by(if down { 1 } else { -1 }, &self.recent_searches),
                     AppView::Detail => {
                         if let Some(d) = self.detail.as_mut() {
                             let cols = d.grid_cols.get().max(1) as isize;
@@ -448,7 +557,8 @@ impl App {
     fn click(&mut self, target: HitTarget) {
         match target {
             HitTarget::Card { row, index } => {
-                let already = self.active_carousel == row && self.carousels.get(row).is_some_and(|c| c.selected == index);
+                let already = self.active_carousel == row
+                    && self.carousels.get(row).is_some_and(|c| c.selected == index);
                 if already {
                     if let Some(anime) = self.selected().cloned() {
                         self.open_detail(anime);
@@ -467,7 +577,9 @@ impl App {
                 }
             }
             HitTarget::Episode(i) => {
-                let Some(d) = self.detail.as_mut() else { return };
+                let Some(d) = self.detail.as_mut() else {
+                    return;
+                };
                 if d.selected == i {
                     self.play_detail_episode();
                 } else {
@@ -480,9 +592,15 @@ impl App {
     pub async fn on_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         // live search: fire once typing has paused, if the text actually changed
-        if self.search.due.is_some_and(|due| std::time::Instant::now() >= due) {
+        if self
+            .search
+            .due
+            .is_some_and(|due| std::time::Instant::now() >= due)
+        {
             self.search.due = None;
-            if self.search.query.trim().chars().count() >= 2 && self.search.query.trim() != self.search.sent {
+            if self.search.query.trim().chars().count() >= 2
+                && self.search.query.trim() != self.search.sent
+            {
                 self.start_search();
             }
         }
@@ -498,7 +616,11 @@ impl App {
 
     fn scroll(&mut self, right: bool) {
         if let Some(c) = self.carousels.get_mut(self.active_carousel) {
-            if right { c.scroll_right() } else { c.scroll_left() }
+            if right {
+                c.scroll_right()
+            } else {
+                c.scroll_left()
+            }
         }
         self.sync_hero();
     }
@@ -521,7 +643,11 @@ impl App {
             self.ensure_active_visible();
             return;
         };
-        let next = if down { rows.get(pos + 1) } else { pos.checked_sub(1).and_then(|p| rows.get(p)) };
+        let next = if down {
+            rows.get(pos + 1)
+        } else {
+            pos.checked_sub(1).and_then(|p| rows.get(p))
+        };
         if let Some(&r) = next {
             self.active_carousel = r;
             self.sync_hero();
@@ -540,13 +666,17 @@ impl App {
     }
 
     fn selected(&self) -> Option<&Anime> {
-        self.carousels.get(self.active_carousel).and_then(|c| c.selected_item())
+        self.carousels
+            .get(self.active_carousel)
+            .and_then(|c| c.selected_item())
     }
 
     fn sync_hero(&mut self) {
         if let Some(anime) = self.selected() {
             self.hero = HeroState::from_anime(anime);
-            if let Some(u) = self.hero.poster_url() { self.backend.cache.prefetch(u.to_string()); }
+            if let Some(u) = self.hero.poster_url() {
+                self.backend.cache.prefetch(u.to_string());
+            }
         }
     }
 
@@ -568,5 +698,9 @@ impl App {
 /// Keep status-bar errors to one readable line.
 fn short(s: &str) -> String {
     let line = s.lines().next().unwrap_or("");
-    if line.chars().count() > 90 { format!("{}…", line.chars().take(89).collect::<String>()) } else { line.to_string() }
+    if line.chars().count() > 90 {
+        format!("{}…", line.chars().take(89).collect::<String>())
+    } else {
+        line.to_string()
+    }
 }

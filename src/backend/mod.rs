@@ -5,12 +5,12 @@ pub mod providers;
 
 pub use cache::ImageCache;
 pub use player::MpvPlayer;
-pub use providers::traits::{Anime, Episode};
 pub use providers::aggregator::{EpisodeList, ProviderAggregator, Streams};
-pub use providers::anilist::AniListClient;
 pub use providers::allanime::AllAnimeProvider;
+pub use providers::anilist::AniListClient;
 pub use providers::hianime::HiAnimeProvider;
 pub use providers::scraper::ScraperProvider;
+pub use providers::traits::{Anime, Episode};
 
 use std::sync::Arc;
 
@@ -45,12 +45,23 @@ impl MiruBackend {
         if std::env::var_os("MIRU_CONSUMET_URL").is_some() {
             aggregator.add_provider(ScraperProvider::new());
         }
-        let catalog = Catalog { cache: cache.clone(), aggregator: Arc::new(aggregator) };
-        Self { cache, player: MpvPlayer::new(), catalog }
+        let catalog = Catalog {
+            cache: cache.clone(),
+            aggregator: Arc::new(aggregator),
+        };
+        Self {
+            cache,
+            player: MpvPlayer::new(),
+            catalog,
+        }
     }
 
-    pub fn catalog(&self) -> Catalog { self.catalog.clone() }
-    pub fn player_mut(&mut self) -> &mut MpvPlayer { &mut self.player }
+    pub fn catalog(&self) -> Catalog {
+        self.catalog.clone()
+    }
+    pub fn player_mut(&mut self) -> &mut MpvPlayer {
+        &mut self.player
+    }
 }
 
 impl Catalog {
@@ -94,8 +105,15 @@ impl Catalog {
     }
 
     /// Links for `episode`, trying other sources if `provider` (which listed it) can't.
-    pub async fn streams(&self, anime: &Anime, provider: usize, episode: &Episode) -> Result<Streams> {
-        self.aggregator.streams_with_fallback(anime, provider, episode).await
+    pub async fn streams(
+        &self,
+        anime: &Anime,
+        provider: usize,
+        episode: &Episode,
+    ) -> Result<Streams> {
+        self.aggregator
+            .streams_with_fallback(anime, provider, episode)
+            .await
     }
 
     /// Subtitled (`false`) or dubbed (`true`) listings from now on.
@@ -105,7 +123,9 @@ impl Catalog {
 }
 
 impl Default for MiruBackend {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 fn fallback_anime() -> Vec<Anime> {

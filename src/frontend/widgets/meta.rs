@@ -31,13 +31,25 @@ pub fn meta_line(anime: &Anime, t: Theme) -> Line<'static> {
         push(y.to_string(), Style::default().fg(t.text_dim));
     }
     if let Some(s) = anime.score {
-        push(format!("★ {s}"), Style::default().fg(t.accent).add_modifier(Modifier::BOLD));
+        push(
+            format!("★ {s}"),
+            Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+        );
     }
     if let Some(e) = anime.episodes.filter(|e| *e > 0) {
         push(format!("{e} eps"), Style::default().fg(t.text_dim));
     }
-    if let Some(st) = anime.status.as_deref().map(pretty_status).filter(|s| !s.is_empty()) {
-        let color = if st == "airing" { t.accent_green } else { t.text_dim };
+    if let Some(st) = anime
+        .status
+        .as_deref()
+        .map(pretty_status)
+        .filter(|s| !s.is_empty())
+    {
+        let color = if st == "airing" {
+            t.accent_green
+        } else {
+            t.text_dim
+        };
         push(st.to_string(), Style::default().fg(color));
     }
     Line::from(parts)
@@ -45,7 +57,10 @@ pub fn meta_line(anime: &Anime, t: Theme) -> Line<'static> {
 
 /// Genres as `Action · Fantasy · Comedy`, or an empty line when unknown.
 pub fn genre_line(anime: &Anime, t: Theme) -> Line<'static> {
-    Line::from(Span::styled(anime.genres.join(" · "), Style::default().fg(t.text_muted)))
+    Line::from(Span::styled(
+        anime.genres.join(" · "),
+        Style::default().fg(t.text_muted),
+    ))
 }
 
 #[cfg(test)]
@@ -59,7 +74,11 @@ mod tests {
         a.score = None;
         a.episodes = Some(12);
         a.status = Some("RELEASING".into());
-        let text: String = meta_line(&a, Theme::cozy()).spans.iter().map(|s| s.content.as_ref()).collect();
+        let text: String = meta_line(&a, Theme::cozy())
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
         assert_eq!(text, "2026  ·  12 eps  ·  airing");
     }
 }

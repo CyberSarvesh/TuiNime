@@ -122,7 +122,9 @@ impl MpvPlayer {
     #[allow(dead_code)]
     pub async fn send_ipc(&self, json_cmd: &str) -> Result<()> {
         use tokio::io::AsyncWriteExt;
-        let Some(path) = &self.ipc_path else { return Ok(()) };
+        let Some(path) = &self.ipc_path else {
+            return Ok(());
+        };
         #[cfg(unix)]
         let mut stream = tokio::net::UnixStream::connect(path).await?;
         #[cfg(windows)]
@@ -149,9 +151,12 @@ mod tests {
             url: "https://cdn.example/ep1.m3u8".into(),
             quality: None,
             headers: Some(
-                [("Referer".to_string(), "https://allanime.to".to_string()), ("X-Key".to_string(), "a,b".to_string())]
-                    .into_iter()
-                    .collect(),
+                [
+                    ("Referer".to_string(), "https://allanime.to".to_string()),
+                    ("X-Key".to_string(), "a,b".to_string()),
+                ]
+                .into_iter()
+                .collect(),
             ),
             is_m3u8: true,
             subtitles: vec!["https://cdn.example/en.vtt".into()],
