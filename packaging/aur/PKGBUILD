@@ -13,8 +13,8 @@ provides=('tuinime')
 conflicts=('tuinime')
 source_x86_64=("$url/releases/download/v$pkgver/tuinime-x86_64-unknown-linux-gnu.tar.xz")
 source_aarch64=("$url/releases/download/v$pkgver/tuinime-aarch64-unknown-linux-gnu.tar.xz")
-sha256sums_x86_64=('SKIP')
-sha256sums_aarch64=('SKIP')
+sha256sums_x86_64=('d68d6003905deefffcab2fa95131932712c48bda4bb2733a1eb24dbf540931a4')
+sha256sums_aarch64=('d0d8c8927e92579a9a13ab92cb7bcedfcc9ea3d931d010d5c2e1caa9c015946e')
 
 package() {
     # dist's tarballs unpack into a folder named after the archive
