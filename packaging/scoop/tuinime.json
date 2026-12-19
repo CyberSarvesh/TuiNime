@@ -7,7 +7,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/CyberSarvesh/TuiNime/releases/download/v0.1.0/tuinime-x86_64-pc-windows-msvc.zip",
-            "hash": "REPLACE_AFTER_FIRST_RELEASE"
+            "hash": "b0709298ea425a7fe21370d1aec6d530be194bbc75706c866aad03c49557e455"
         }
     },
     "bin": "tuinime.exe",

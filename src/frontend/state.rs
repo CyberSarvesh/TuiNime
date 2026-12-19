@@ -52,9 +52,24 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn info(text: impl Into<String>) -> Self { Self { text: text.into(), kind: StatusKind::Info } }
-    pub fn busy(text: impl Into<String>) -> Self { Self { text: text.into(), kind: StatusKind::Busy } }
-    pub fn error(text: impl Into<String>) -> Self { Self { text: text.into(), kind: StatusKind::Error } }
+    pub fn info(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            kind: StatusKind::Info,
+        }
+    }
+    pub fn busy(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            kind: StatusKind::Busy,
+        }
+    }
+    pub fn error(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            kind: StatusKind::Error,
+        }
+    }
 }
 
 /// Braille spinner frames, advanced once per tick.
@@ -89,7 +104,14 @@ pub struct DetailState {
 
 impl DetailState {
     pub fn new(anime: Anime) -> Self {
-        Self { anime, episodes: Episodes::Loading, selected: 0, desc_scroll: 0, desc_max: Cell::new(0), grid_cols: Cell::new(1) }
+        Self {
+            anime,
+            episodes: Episodes::Loading,
+            selected: 0,
+            desc_scroll: 0,
+            desc_max: Cell::new(0),
+            grid_cols: Cell::new(1),
+        }
     }
 
     pub fn episode_count(&self) -> usize {
@@ -140,7 +162,14 @@ pub struct SearchState {
 
 impl Default for SearchState {
     fn default() -> Self {
-        Self { query: String::new(), results: SearchResults::Idle, selected: 0, due: None, sent: String::new(), seq: 0 }
+        Self {
+            query: String::new(),
+            results: SearchResults::Idle,
+            selected: 0,
+            due: None,
+            sent: String::new(),
+            seq: 0,
+        }
     }
 }
 
@@ -156,7 +185,11 @@ impl SearchState {
 
     pub fn move_by(&mut self, delta: isize, recent: &[String]) {
         let n = self.row_count(recent);
-        self.selected = if n == 0 { 0 } else { (self.selected as isize + delta).clamp(0, n as isize - 1) as usize };
+        self.selected = if n == 0 {
+            0
+        } else {
+            (self.selected as isize + delta).clamp(0, n as isize - 1) as usize
+        };
     }
 
     /// Text changed: schedule a live search and go back to recents if the box is empty.
@@ -190,18 +223,28 @@ mod tests {
     #[test]
     fn recent_searches_dedupe_and_cap() {
         let mut r = Vec::new();
-        for q in ["naruto", "bleach", "Naruto", "  ", "a", "b", "c", "d", "e", "f", "g"] {
+        for q in [
+            "naruto", "bleach", "Naruto", "  ", "a", "b", "c", "d", "e", "f", "g",
+        ] {
             remember_search(&mut r, q);
         }
         assert_eq!(r.len(), MAX_RECENT);
         assert_eq!(r[0], "g");
-        assert_eq!(r.iter().filter(|q| q.eq_ignore_ascii_case("naruto")).count(), 1);
+        assert_eq!(
+            r.iter()
+                .filter(|q| q.eq_ignore_ascii_case("naruto"))
+                .count(),
+            1
+        );
     }
 
     #[test]
     fn editing_schedules_or_clears() {
         let now = std::time::Instant::now();
-        let mut s = SearchState { query: "fri".into(), ..Default::default() };
+        let mut s = SearchState {
+            query: "fri".into(),
+            ..Default::default()
+        };
         s.edited(now);
         assert_eq!(s.due, Some(now + SEARCH_DEBOUNCE));
         s.query.clear();

@@ -10,6 +10,13 @@ use super::providers::traits::StreamSource;
 /// Uses `tokio::process::Command` so spawning never blocks the TUI.
 /// When `mpv` is not installed the error is surfaced as status text rather
 /// than panicking.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Exit {
+    Finished,
+    /// mpv gave up with this exit code.
+    Failed(i32),
+}
+
 pub struct MpvPlayer {
     child: Option<Child>,
     ipc_path: Option<PathBuf>,
@@ -106,23 +113,38 @@ impl MpvPlayer {
         Ok(())
     }
 
-    /// Non-blocking poll: reap exited mpv. Returns `true` exactly once, when mpv has just exited.
-    pub async fn poll(&mut self) -> Result<bool> {
+    /// Kill mpv without waiting, for exit paths that skip destructors.
+    pub fn kill_now(&mut self) {
         if let Some(child) = self.child.as_mut() {
-            if child.try_wait()?.is_some() {
+            let _ = child.start_kill();
+        }
+    }
+
+    /// Non-blocking poll: reap exited mpv. Reports how it ended exactly once.
+    pub async fn poll(&mut self) -> Result<Option<Exit>> {
+        if let Some(child) = self.child.as_mut() {
+            if let Some(status) = child.try_wait()? {
                 self.child = None;
                 self.cleanup_ipc().await;
-                return Ok(true);
+                // mpv exits 0 after playing or quitting and 4 when interrupted; a signal
+                // (no code) is also someone closing it on purpose
+                let exit = match status.code() {
+                    None | Some(0 | 4) => Exit::Finished,
+                    Some(code) => Exit::Failed(code),
+                };
+                return Ok(Some(exit));
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     /// Send a JSON IPC command to mpv if the socket/pipe exists (best-effort).
     #[allow(dead_code)]
     pub async fn send_ipc(&self, json_cmd: &str) -> Result<()> {
         use tokio::io::AsyncWriteExt;
-        let Some(path) = &self.ipc_path else { return Ok(()) };
+        let Some(path) = &self.ipc_path else {
+            return Ok(());
+        };
         #[cfg(unix)]
         let mut stream = tokio::net::UnixStream::connect(path).await?;
         #[cfg(windows)]
@@ -149,9 +171,12 @@ mod tests {
             url: "https://cdn.example/ep1.m3u8".into(),
             quality: None,
             headers: Some(
-                [("Referer".to_string(), "https://allanime.to".to_string()), ("X-Key".to_string(), "a,b".to_string())]
-                    .into_iter()
-                    .collect(),
+                [
+                    ("Referer".to_string(), "https://allanime.to".to_string()),
+                    ("X-Key".to_string(), "a,b".to_string()),
+                ]
+                .into_iter()
+                .collect(),
             ),
             is_m3u8: true,
             subtitles: vec!["https://cdn.example/en.vtt".into()],
@@ -161,5 +186,53 @@ mod tests {
         assert!(args.contains(&"--http-header-fields=X-Key: a\\,b".to_string()));
         assert!(args.contains(&"--sub-file=https://cdn.example/en.vtt".to_string()));
         assert_eq!(args.last().unwrap(), "https://cdn.example/ep1.m3u8");
+    }
+
+    /// A stand-in for mpv: a shell running `script`.
+    fn playing(script: &str) -> MpvPlayer {
+        let (shell, flag) = if cfg!(windows) {
+            ("cmd", "/C")
+        } else {
+            ("sh", "-c")
+        };
+        let child = tokio::process::Command::new(shell)
+            .args([flag, script])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        MpvPlayer {
+            child: Some(child),
+            ipc_path: None,
+        }
+    }
+
+    async fn exit_of(player: &mut MpvPlayer) -> Exit {
+        for _ in 0..200 {
+            if let Some(exit) = player.poll().await.unwrap() {
+                return exit;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("still running");
+    }
+
+    #[tokio::test]
+    async fn reports_whether_playback_failed() {
+        assert_eq!(exit_of(&mut playing("exit 0")).await, Exit::Finished);
+        // 4 is mpv's "quit by signal or Ctrl+C", which is the user's choice
+        assert_eq!(exit_of(&mut playing("exit 4")).await, Exit::Finished);
+        assert_eq!(exit_of(&mut playing("exit 2")).await, Exit::Failed(2));
+    }
+
+    #[tokio::test]
+    async fn kill_now_stops_playback() {
+        let script = if cfg!(windows) {
+            "ping -n 30 127.0.0.1"
+        } else {
+            "sleep 30"
+        };
+        let mut player = playing(script);
+        player.kill_now();
+        exit_of(&mut player).await;
     }
 }

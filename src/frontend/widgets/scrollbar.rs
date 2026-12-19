@@ -13,7 +13,12 @@ use crate::frontend::theme::{ScrollbarTheme, Theme};
 /// `total` = item count, `visible` = viewport, `offset` = scroll offset.
 pub fn scrollbar_track(area: Rect) -> Rect {
     // reserve last row of `area` for the bar
-    Rect { x: area.x, y: area.y + area.height.saturating_sub(1), width: area.width, height: 1 }
+    Rect {
+        x: area.x,
+        y: area.y + area.height.saturating_sub(1),
+        width: area.width,
+        height: 1,
+    }
 }
 
 pub struct ThemedScrollbar {
@@ -44,11 +49,16 @@ fn render_scrollbar(f: &mut Frame, area: Rect, s: ThemedScrollbar, t: ScrollbarT
     };
     let mut spans = Vec::new();
     for x in 0..bar.width {
-        let is_thumb = x >= thumb_x.saturating_sub(bar.x) && x < thumb_x.saturating_sub(bar.x) + thumb_w;
+        let is_thumb =
+            x >= thumb_x.saturating_sub(bar.x) && x < thumb_x.saturating_sub(bar.x) + thumb_w;
         // thin line glyphs: a heavy thumb over a light track, matching the rounded borders
         let ch = if is_thumb { "━" } else { "─" };
         let col = if is_thumb {
-            if s.focused { t.thumb_focused } else { t.thumb }
+            if s.focused {
+                t.thumb_focused
+            } else {
+                t.thumb
+            }
         } else {
             t.track
         };

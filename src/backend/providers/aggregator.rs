@@ -38,19 +38,18 @@ where
 
     pub async fn search(&self, query: &str, limit: u8) -> Result<Vec<Anime>> {
         // Try metadata provider first (richer data), fall back to stream providers
-        match self.metadata.search(query, limit).await {
-            Ok(v) if !v.is_empty() => Ok(v),
-            Ok(_) | Err(_) => {
-                for p in &self.stream_providers {
-                    match p.search(query, limit).await {
-                        Ok(v) if !v.is_empty() => return Ok(v),
-                        _ => continue,
-                    }
-                }
-                // Return original empty/metadata error if all fail
-                self.metadata.search(query, limit).await
+        let found = self.metadata.search(query, limit).await;
+        if matches!(&found, Ok(v) if !v.is_empty()) {
+            return found;
+        }
+        for p in &self.stream_providers {
+            match p.search(query, limit).await {
+                Ok(v) if !v.is_empty() => return Ok(v),
+                _ => continue,
             }
         }
+        // the original empty result or metadata error
+        found
     }
 
     // --- Stream resolution with failover ---
@@ -96,13 +95,20 @@ where
             }
         }
         let Some(show) = chosen.or(first_hit) else {
-            return Err(search_err.unwrap_or_else(|| anyhow::anyhow!("doesn't list {}", anime.title)));
+            return Err(
+                search_err.unwrap_or_else(|| anyhow::anyhow!("doesn't list {}", anime.title))
+            );
         };
         let episodes = provider.episodes(&show.id).await?;
         if episodes.is_empty() {
             anyhow::bail!("lists no episodes for {}", show.title);
         }
-        Ok(EpisodeList { provider: index, source: provider.name(), show: show.title, episodes })
+        Ok(EpisodeList {
+            provider: index,
+            source: provider.name(),
+            show: show.title,
+            episodes,
+        })
     }
 
     /// ani-cli style: the first provider (in order) that can list the show's episodes wins.
@@ -114,7 +120,10 @@ where
                 Err(e) => failures.push(format!("{}: {e:#}", self.stream_providers[index].name())),
             }
         }
-        Err(all_failed(&format!("no source has episodes for {}", anime.title), failures))
+        Err(all_failed(
+            &format!("no source has episodes for {}", anime.title),
+            failures,
+        ))
     }
 
     /// Stream links for `episode` of `anime`, which `provider` listed.
@@ -122,11 +131,19 @@ where
     /// If that provider can't produce links (blocked, broken, no server), each other provider
     /// is tried in order: find the same show there, find the episode with the same label,
     /// and ask for its links. Reports which source the links came from.
-    pub async fn streams_with_fallback(&self, anime: &Anime, provider: usize, episode: &Episode) -> Result<Streams> {
+    pub async fn streams_with_fallback(
+        &self,
+        anime: &Anime,
+        provider: usize,
+        episode: &Episode,
+    ) -> Result<Streams> {
         let mut failures = Vec::new();
-        let order = std::iter::once(provider).chain((0..self.stream_providers.len()).filter(|&i| i != provider));
+        let order = std::iter::once(provider)
+            .chain((0..self.stream_providers.len()).filter(|&i| i != provider));
         for index in order {
-            let Some(p) = self.stream_providers.get(index) else { continue };
+            let Some(p) = self.stream_providers.get(index) else {
+                continue;
+            };
             let attempt = async {
                 let episode_id = if index == provider {
                     episode.id.clone()
@@ -147,19 +164,33 @@ where
             match attempt.await {
                 Ok(sources) => {
                     let tried: Vec<&'static str> = failures.iter().map(|(name, _)| *name).collect();
-                    return Ok(Streams { sources, source: p.name(), failed: tried });
+                    return Ok(Streams {
+                        sources,
+                        source: p.name(),
+                        failed: tried,
+                    });
                 }
                 Err(e) => failures.push((p.name(), format!("{e:#}"))),
             }
         }
-        let lines = failures.into_iter().map(|(name, e)| format!("{name}: {e}")).collect();
-        Err(all_failed(&format!("no source could play {} episode {}", anime.title, episode.label), lines))
+        let lines = failures
+            .into_iter()
+            .map(|(name, e)| format!("{name}: {e}"))
+            .collect();
+        Err(all_failed(
+            &format!(
+                "no source could play {} episode {}",
+                anime.title, episode.label
+            ),
+            lines,
+        ))
     }
 
     /// Streams for episode 1 — what `p` plays straight from browse.
     pub async fn resolve_for_anime(&self, anime: &Anime) -> Result<Streams> {
         let list = self.episodes_for(anime).await?;
-        self.streams_with_fallback(anime, list.provider, &list.episodes[0]).await
+        self.streams_with_fallback(anime, list.provider, &list.episodes[0])
+            .await
     }
 }
 
@@ -208,7 +239,11 @@ fn normalize(s: &str) -> String {
 /// Exact match beats prefix match beats substring; results with zero episodes are skipped.
 /// Returns `None` when nothing matches at all, so the caller can try another query.
 pub(crate) fn best_match<'a>(names: &[&str], candidates: &'a [Anime]) -> Option<&'a Anime> {
-    let targets: Vec<String> = names.iter().map(|n| normalize(n)).filter(|n| !n.is_empty()).collect();
+    let targets: Vec<String> = names
+        .iter()
+        .map(|n| normalize(n))
+        .filter(|n| !n.is_empty())
+        .collect();
     let mut best: Option<(&Anime, (u8, std::cmp::Reverse<usize>))> = None;
     for c in candidates.iter().filter(|c| c.episodes != Some(0)) {
         let cand = normalize(&c.title);
@@ -255,19 +290,35 @@ mod tests {
 
     #[async_trait]
     impl AnimeProvider for Fake {
-        fn name(&self) -> &'static str { self.name }
+        fn name(&self) -> &'static str {
+            self.name
+        }
         async fn search(&self, _q: &str, _l: u8) -> Result<Vec<Anime>> {
             Ok(vec![show(self.show, 12)])
         }
         async fn episodes(&self, _id: &str) -> Result<Vec<Episode>> {
-            Ok(self.labels.iter().map(|l| Episode {
-                id: format!("{}:{l}", self.name), number: 0, label: l.to_string(), title: None, thumbnail: None,
-            }).collect())
+            Ok(self
+                .labels
+                .iter()
+                .map(|l| Episode {
+                    id: format!("{}:{l}", self.name),
+                    number: 0,
+                    label: l.to_string(),
+                    title: None,
+                    thumbnail: None,
+                })
+                .collect())
         }
         async fn streams(&self, episode_id: &str) -> Result<Vec<StreamSource>> {
             match self.stream_err {
                 Some(e) => anyhow::bail!("{e}"),
-                None => Ok(vec![StreamSource { url: format!("https://{episode_id}"), quality: None, headers: None, is_m3u8: true, subtitles: vec![] }]),
+                None => Ok(vec![StreamSource {
+                    url: format!("https://{episode_id}"),
+                    quality: None,
+                    headers: None,
+                    is_m3u8: true,
+                    subtitles: vec![],
+                }]),
             }
         }
     }
@@ -275,9 +326,15 @@ mod tests {
     struct NoMeta;
     #[async_trait]
     impl MetadataProvider for NoMeta {
-        async fn trending(&self, _l: u8) -> Result<Vec<Anime>> { Ok(vec![]) }
-        async fn seasonal(&self, _y: u16, _s: &str, _l: u8) -> Result<Vec<Anime>> { Ok(vec![]) }
-        async fn search(&self, _q: &str, _l: u8) -> Result<Vec<Anime>> { Ok(vec![]) }
+        async fn trending(&self, _l: u8) -> Result<Vec<Anime>> {
+            Ok(vec![])
+        }
+        async fn seasonal(&self, _y: u16, _s: &str, _l: u8) -> Result<Vec<Anime>> {
+            Ok(vec![])
+        }
+        async fn search(&self, _q: &str, _l: u8) -> Result<Vec<Anime>> {
+            Ok(vec![])
+        }
     }
 
     fn agg(providers: Vec<Fake>) -> ProviderAggregator<NoMeta> {
@@ -289,7 +346,12 @@ mod tests {
     }
 
     fn fake(name: &'static str, labels: &[&'static str], stream_err: Option<&'static str>) -> Fake {
-        Fake { name, show: "Frieren", labels: labels.to_vec(), stream_err }
+        Fake {
+            name,
+            show: "Frieren",
+            labels: labels.to_vec(),
+            stream_err,
+        }
     }
 
     #[tokio::test]
@@ -301,15 +363,24 @@ mod tests {
         let target = show("Frieren", 3);
         let list = a.episodes_for(&target).await.unwrap();
         assert_eq!(list.source, "first");
-        let s = a.streams_with_fallback(&target, list.provider, &list.episodes[1]).await.unwrap();
+        let s = a
+            .streams_with_fallback(&target, list.provider, &list.episodes[1])
+            .await
+            .unwrap();
         assert_eq!(s.source, "second");
         assert_eq!(s.failed, ["first"]);
-        assert_eq!(s.sources[0].url, "https://second:2", "same episode label on the other source");
+        assert_eq!(
+            s.sources[0].url, "https://second:2",
+            "same episode label on the other source"
+        );
     }
 
     #[tokio::test]
     async fn first_choice_working_reports_no_failures() {
-        let a = agg(vec![fake("first", &["1"], None), fake("second", &["1"], None)]);
+        let a = agg(vec![
+            fake("first", &["1"], None),
+            fake("second", &["1"], None),
+        ]);
         let s = a.resolve_for_anime(&show("Frieren", 1)).await.unwrap();
         assert_eq!((s.source, s.failed.len()), ("first", 0));
     }
@@ -323,23 +394,74 @@ mod tests {
         ]);
         let target = show("Frieren", 2);
         let list = a.episodes_for(&target).await.unwrap();
-        let err = a.streams_with_fallback(&target, list.provider, &list.episodes[1]).await.unwrap_err().to_string();
-        assert!(err.contains("no source could play Frieren episode 2"), "{err}");
-        assert!(err.contains("first: blocked") && err.contains("second: has no episode 2") && err.contains("third: down"), "{err}");
+        let err = a
+            .streams_with_fallback(&target, list.provider, &list.episodes[1])
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("no source could play Frieren episode 2"),
+            "{err}"
+        );
+        assert!(
+            err.contains("first: blocked")
+                && err.contains("second: has no episode 2")
+                && err.contains("third: down"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
     async fn no_sources_enabled_is_explained() {
         let a = agg(vec![]);
-        let err = a.episodes_for(&show("Frieren", 1)).await.unwrap_err().to_string();
+        let err = a
+            .episodes_for(&show("Frieren", 1))
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("no stream sources are enabled"), "{err}");
+    }
+
+    /// Metadata that finds nothing and counts how often it is asked.
+    #[derive(Default)]
+    struct CountingMeta(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    #[async_trait]
+    impl MetadataProvider for CountingMeta {
+        async fn trending(&self, _l: u8) -> Result<Vec<Anime>> {
+            Ok(vec![])
+        }
+        async fn seasonal(&self, _y: u16, _s: &str, _l: u8) -> Result<Vec<Anime>> {
+            Ok(vec![])
+        }
+        async fn search(&self, _q: &str, _l: u8) -> Result<Vec<Anime>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            anyhow::bail!("AniList is down")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_search_asks_the_metadata_service_once() {
+        let meta = CountingMeta::default();
+        let calls = meta.0.clone();
+        let a = ProviderAggregator::new(meta);
+        let err = a.search("frieren", 5).await.unwrap_err().to_string();
+        assert_eq!(err, "AniList is down");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     fn show(title: &str, eps: u32) -> Anime {
         Anime {
-            id: title.into(), title: title.into(), description: None, cover_image: None,
-            banner_image: None, score: None, year: None, episodes: Some(eps), status: None,
-            genres: vec![], alt_titles: vec![],
+            id: title.into(),
+            title: title.into(),
+            description: None,
+            cover_image: None,
+            banner_image: None,
+            score: None,
+            year: None,
+            episodes: Some(eps),
+            status: None,
+            genres: vec![],
+            alt_titles: vec![],
         }
     }
 
@@ -351,13 +473,19 @@ mod tests {
             show("Sousou no Frieren", 28),
         ];
         let names = ["Frieren: Beyond Journey's End", "Sousou no Frieren"];
-        assert_eq!(best_match(&names, &results).unwrap().title, "Sousou no Frieren");
+        assert_eq!(
+            best_match(&names, &results).unwrap().title,
+            "Sousou no Frieren"
+        );
     }
 
     #[test]
     fn skips_shows_without_episodes() {
         let results = vec![show("Naruto", 0), show("Naruto Shippuden", 500)];
-        assert_eq!(best_match(&["Naruto"], &results).unwrap().title, "Naruto Shippuden");
+        assert_eq!(
+            best_match(&["Naruto"], &results).unwrap().title,
+            "Naruto Shippuden"
+        );
     }
 
     #[test]
@@ -378,12 +506,25 @@ mod live {
         let mut agg = ProviderAggregator::new(AniListClient::new());
         agg.add_provider(AllAnimeProvider::new());
         let anime = Anime {
-            id: "154587".into(), title: "Frieren: Beyond Journey's End".into(), description: None,
-            cover_image: None, banner_image: None, score: None, year: None, episodes: Some(28),
-            status: None, genres: vec![], alt_titles: vec!["Sousou no Frieren".into()],
+            id: "154587".into(),
+            title: "Frieren: Beyond Journey's End".into(),
+            description: None,
+            cover_image: None,
+            banner_image: None,
+            score: None,
+            year: None,
+            episodes: Some(28),
+            status: None,
+            genres: vec![],
+            alt_titles: vec!["Sousou no Frieren".into()],
         };
         let list = agg.episodes_for(&anime).await.expect("episodes");
-        println!("listed as {:?}: {} episodes, first {:?}", list.show, list.episodes.len(), list.episodes.first().map(|e| &e.label));
+        println!(
+            "listed as {:?}: {} episodes, first {:?}",
+            list.show,
+            list.episodes.len(),
+            list.episodes.first().map(|e| &e.label)
+        );
         assert_eq!(list.show, "Sousou no Frieren");
         assert!(list.episodes.len() >= 28);
         assert_eq!(list.episodes[0].label, "1");
@@ -401,15 +542,29 @@ mod live {
         agg.add_provider(AllAnimeProvider::new());
         agg.add_provider(HiAnimeProvider::new());
         let anime = Anime {
-            id: "154587".into(), title: "Frieren: Beyond Journey's End".into(), description: None,
-            cover_image: None, banner_image: None, score: None, year: None, episodes: Some(28),
-            status: None, genres: vec![], alt_titles: vec!["Sousou no Frieren".into()],
+            id: "154587".into(),
+            title: "Frieren: Beyond Journey's End".into(),
+            description: None,
+            cover_image: None,
+            banner_image: None,
+            score: None,
+            year: None,
+            episodes: Some(28),
+            status: None,
+            genres: vec![],
+            alt_titles: vec!["Sousou no Frieren".into()],
         };
         let list = agg.episodes_for(&anime).await.expect("episodes");
         println!("episodes from {} as {:?}", list.source, list.show);
         let ep = &list.episodes[4];
-        let s = agg.streams_with_fallback(&anime, list.provider, ep).await.expect("some source plays it");
-        println!("episode {} → {} (failed: {:?}), best {:?} {}", ep.label, s.source, s.failed, s.sources[0].quality, s.sources[0].url);
+        let s = agg
+            .streams_with_fallback(&anime, list.provider, ep)
+            .await
+            .expect("some source plays it");
+        println!(
+            "episode {} → {} (failed: {:?}), best {:?} {}",
+            ep.label, s.source, s.failed, s.sources[0].quality, s.sources[0].url
+        );
         assert_eq!(s.source, "hianime.at");
     }
 }

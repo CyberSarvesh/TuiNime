@@ -11,7 +11,7 @@ A cozy, poster-first TUI that streams straight into [mpv](https://mpv.io) — no
 [![ratatui](https://img.shields.io/badge/built%20with-ratatui-8eb8ff?style=flat-square)](https://ratatui.rs)
 [![mpv](https://img.shields.io/badge/plays%20in-mpv-8ec07c?style=flat-square)](https://mpv.io)
 [![platforms](https://img.shields.io/badge/linux%20·%20macOS%20·%20windows-a89984?style=flat-square)](#-quick-start)
-[![license](https://img.shields.io/badge/license-MIT-d5c4a1?style=flat-square)](Cargo.toml)
+[![license](https://img.shields.io/badge/license-MIT-d5c4a1?style=flat-square)](LICENSE)
 
 <br>
 
@@ -282,7 +282,7 @@ Sources are plain Rust modules under [`src/backend/providers/`](src/backend/prov
 ## 🛠️ Development
 
 ```bash
-cargo test                    # 50 offline tests: screens, keys, mouse, parsing, fallback
+cargo test                    # 54 offline tests: screens, keys, mouse, parsing, fallback
 cargo test -- --ignored       # live checks against AniList, hianime.at and AllAnime
 cargo clippy --all-targets    # kept at zero warnings
 ```

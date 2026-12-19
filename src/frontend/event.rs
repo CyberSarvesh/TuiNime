@@ -59,7 +59,10 @@ impl EventHandler {
                 }
             }
         });
-        Self { rx, _handle: handle }
+        Self {
+            rx,
+            _handle: handle,
+        }
     }
 
     pub async fn next(&mut self) -> Option<Result<Event, anyhow::Error>> {

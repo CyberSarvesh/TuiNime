@@ -32,8 +32,12 @@ impl ScraperProvider {
         let Ok(card_sel) = Selector::parse(".lastEpisodes li, .items li") else {
             return vec![];
         };
-        let Ok(title_sel) = Selector::parse("a") else { return vec![] };
-        let Ok(img_sel) = Selector::parse("img") else { return vec![] };
+        let Ok(title_sel) = Selector::parse("a") else {
+            return vec![];
+        };
+        let Ok(img_sel) = Selector::parse("img") else {
+            return vec![];
+        };
 
         doc.select(&card_sel)
             .filter_map(|el| {
@@ -91,14 +95,21 @@ impl AnimeProvider for ScraperProvider {
                 let mut out = Vec::new();
                 for item in results.into_iter().take(limit as usize) {
                     out.push(Anime {
-                        id: item.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                        id: item
+                            .get("id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string(),
                         title: item
                             .get("title")
                             .and_then(|x| x.as_str())
                             .unwrap_or("Untitled")
                             .to_string(),
                         description: None,
-                        cover_image: item.get("image").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                        cover_image: item
+                            .get("image")
+                            .and_then(|x| x.as_str())
+                            .map(|s| s.to_string()),
                         banner_image: None,
                         score: None,
                         year: None,
@@ -111,7 +122,9 @@ impl AnimeProvider for ScraperProvider {
                 Ok(out)
             }
             _ => {
-                tracing::warn!("consumet search unavailable, returning empty (html fallback wired)");
+                tracing::warn!(
+                    "consumet search unavailable, returning empty (html fallback wired)"
+                );
                 Ok(vec![])
             }
         }
@@ -119,40 +132,76 @@ impl AnimeProvider for ScraperProvider {
 
     async fn episodes(&self, anime_id: &str) -> Result<Vec<Episode>> {
         let url = format!("{}/anime/gogoanime/info/{}", self.consumet_base, anime_id);
-        let resp = self.client.get(&url).send().await.context("episodes request")?;
+        let resp = self
+            .client
+            .get(&url)
+            .send()
+            .await
+            .context("episodes request")?;
         if !resp.status().is_success() {
             anyhow::bail!("episodes http {}", resp.status());
         }
         let v: serde_json::Value = resp.json().await?;
-        let eps = v.get("episodes").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        let eps = v
+            .get("episodes")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default();
         Ok(eps
             .into_iter()
             .enumerate()
             .map(|(i, e)| {
-                let number = e.get("number").and_then(|x| x.as_u64()).unwrap_or(i as u64 + 1) as u32;
+                let number = e
+                    .get("number")
+                    .and_then(|x| x.as_u64())
+                    .unwrap_or(i as u64 + 1) as u32;
                 Episode {
-                id: e.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                number,
-                label: number.to_string(),
-                title: e.get("title").and_then(|x| x.as_str()).map(|s| s.to_string()),
-                thumbnail: None,
-            }})
+                    id: e
+                        .get("id")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    number,
+                    label: number.to_string(),
+                    title: e
+                        .get("title")
+                        .and_then(|x| x.as_str())
+                        .map(|s| s.to_string()),
+                    thumbnail: None,
+                }
+            })
             .collect())
     }
 
     async fn streams(&self, episode_id: &str) -> Result<Vec<StreamSource>> {
-        let url = format!("{}/anime/gogoanime/watch/{}", self.consumet_base, episode_id);
-        let resp = self.client.get(&url).send().await.context("streams request")?;
+        let url = format!(
+            "{}/anime/gogoanime/watch/{}",
+            self.consumet_base, episode_id
+        );
+        let resp = self
+            .client
+            .get(&url)
+            .send()
+            .await
+            .context("streams request")?;
         if !resp.status().is_success() {
             anyhow::bail!("streams http {}", resp.status());
         }
         let v: serde_json::Value = resp.json().await?;
-        let sources = v.get("sources").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        let sources = v
+            .get("sources")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default();
         // Consumet returns the headers (usually Referer) the CDN expects alongside the sources.
         let headers: Option<std::collections::HashMap<String, String>> = v
             .get("headers")
             .and_then(|h| h.as_object())
-            .map(|h| h.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
+            .map(|h| {
+                h.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                    .collect()
+            })
             .filter(|h: &std::collections::HashMap<String, String>| !h.is_empty());
         Ok(sources
             .into_iter()
@@ -161,7 +210,10 @@ impl AnimeProvider for ScraperProvider {
                 Some(StreamSource {
                     is_m3u8: url.contains(".m3u8"),
                     url,
-                    quality: s.get("quality").and_then(|x| x.as_str()).map(|x| x.to_string()),
+                    quality: s
+                        .get("quality")
+                        .and_then(|x| x.as_str())
+                        .map(|x| x.to_string()),
                     headers: headers.clone(),
                     subtitles: Vec::new(),
                 })
@@ -181,7 +233,9 @@ fn urlencoding(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             b' ' => out.push_str("%20"),
             _ => out.push_str(&format!("%{b:02X}")),
         }
