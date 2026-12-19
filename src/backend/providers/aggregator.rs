@@ -38,19 +38,18 @@ where
 
     pub async fn search(&self, query: &str, limit: u8) -> Result<Vec<Anime>> {
         // Try metadata provider first (richer data), fall back to stream providers
-        match self.metadata.search(query, limit).await {
-            Ok(v) if !v.is_empty() => Ok(v),
-            Ok(_) | Err(_) => {
-                for p in &self.stream_providers {
-                    match p.search(query, limit).await {
-                        Ok(v) if !v.is_empty() => return Ok(v),
-                        _ => continue,
-                    }
-                }
-                // Return original empty/metadata error if all fail
-                self.metadata.search(query, limit).await
+        let found = self.metadata.search(query, limit).await;
+        if matches!(&found, Ok(v) if !v.is_empty()) {
+            return found;
+        }
+        for p in &self.stream_providers {
+            match p.search(query, limit).await {
+                Ok(v) if !v.is_empty() => return Ok(v),
+                _ => continue,
             }
         }
+        // the original empty result or metadata error
+        found
     }
 
     // --- Stream resolution with failover ---
@@ -421,6 +420,33 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("no stream sources are enabled"), "{err}");
+    }
+
+    /// Metadata that finds nothing and counts how often it is asked.
+    #[derive(Default)]
+    struct CountingMeta(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    #[async_trait]
+    impl MetadataProvider for CountingMeta {
+        async fn trending(&self, _l: u8) -> Result<Vec<Anime>> {
+            Ok(vec![])
+        }
+        async fn seasonal(&self, _y: u16, _s: &str, _l: u8) -> Result<Vec<Anime>> {
+            Ok(vec![])
+        }
+        async fn search(&self, _q: &str, _l: u8) -> Result<Vec<Anime>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            anyhow::bail!("AniList is down")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_search_asks_the_metadata_service_once() {
+        let meta = CountingMeta::default();
+        let calls = meta.0.clone();
+        let a = ProviderAggregator::new(meta);
+        let err = a.search("frieren", 5).await.unwrap_err().to_string();
+        assert_eq!(err, "AniList is down");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     fn show(title: &str, eps: u32) -> Anime {
