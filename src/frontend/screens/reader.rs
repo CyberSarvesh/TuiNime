@@ -53,6 +53,11 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
                 "in its window: ← next page  ·  → back  ·  ↑ ↓ scroll  ·  + - zoom".into(),
                 "here: ← next chapter  ·  → previous  ·  esc close".into(),
             ]
+        } else if r.mpv_closed {
+            vec![
+                "mpv closed".into(),
+                "enter to open it again  ·  ← → change chapter  ·  esc to go back".into(),
+            ]
         } else {
             vec![
                 format!("{} opening in mpv…", spinner_frame(app.tick)),

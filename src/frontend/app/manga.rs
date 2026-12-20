@@ -93,6 +93,8 @@ pub struct ReaderState {
     pub image: Option<PageImage>,
     /// The chapter is open in mpv, for terminals that can't show images.
     pub in_mpv: bool,
+    /// That window has been closed since.
+    pub mpv_closed: bool,
     pub error: Option<String>,
     pub top: u16,
     /// Furthest `top` can go, and the body size; both written by the renderer.
@@ -323,6 +325,7 @@ impl App {
             until: None,
             image: None,
             in_mpv: false,
+            mpv_closed: false,
             error: None,
             top: 0,
             top_max: Cell::new(0),
@@ -354,6 +357,7 @@ impl App {
         r.pages.clear();
         r.image = None;
         r.in_mpv = false;
+        r.mpv_closed = false;
         r.error = None;
         r.asked = None;
         services::spawn_pages(
@@ -488,7 +492,10 @@ impl App {
             return;
         }
         match exit {
-            Exit::Finished => self.status = Status::info("mpv closed"),
+            Exit::Finished => {
+                r.mpv_closed = true;
+                self.status = Status::info("mpv closed");
+            }
             Exit::Failed(code) => {
                 r.error = Some(format!("mpv couldn't show it (exit code {code})"))
             }

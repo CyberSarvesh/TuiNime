@@ -204,6 +204,14 @@ async fn a_terminal_without_images_reads_in_mpv() {
     assert!(draw(&app, 100, 30).contains("reading in mpv"));
     assert_eq!(app.reading["m"].chapter, "1");
 
+    app.on_reader_closed(Exit::Finished);
+    let screen = draw(&app, 100, 30);
+    assert!(screen.contains("mpv closed") && !screen.contains("opening"));
+    press(&mut app, KeyCode::Char('?')).await;
+    let help = draw(&app, 100, 45);
+    assert!(help.contains("next chapter") && !help.contains("one or two pages"));
+    press(&mut app, KeyCode::Char('?')).await;
+
     press(&mut app, KeyCode::Left).await;
     assert_eq!(reader(&app).chapter, 1);
     press(&mut app, KeyCode::Right).await;

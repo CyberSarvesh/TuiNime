@@ -303,20 +303,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Needs mpv and a page cached by reading a chapter.
     #[test]
     #[ignore = "needs mpv"]
-    fn real_mpv_shows_cached_pages() {
-        let cache = dirs::cache_dir().unwrap().join("tuinime").join("pages");
-        let pages: Vec<PathBuf> = std::fs::read_dir(cache)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "page"))
-            .take(3)
-            .collect();
-        assert_eq!(pages.len(), 3);
+    fn real_mpv_shows_pages_from_a_list() {
+        if std::process::Command::new("mpv")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            println!("mpv isn't installed: skipped");
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("tuinime-read-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // named like cached pages, so mpv has to tell what they are by their contents
+        let pages: Vec<PathBuf> = (1..=3u32)
+            .map(|n| {
+                let path = dir.join(format!("{n}.page"));
+                image::RgbImage::new(20 * n, 30 * n)
+                    .save_with_format(&path, image::ImageFormat::Png)
+                    .unwrap();
+                path
+            })
+            .collect();
         let mut args = MpvPlayer::reading_args(&dir, &pages, 0, "test").unwrap();
         args.extend(
             [

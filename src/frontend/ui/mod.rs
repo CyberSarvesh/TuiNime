@@ -58,7 +58,7 @@ pub fn render(f: &mut Frame, app: &App) {
     }
     if app.show_help {
         let manga = app.manga_mode || matches!(app.view, AppView::Manga | AppView::Reader);
-        screens::help::render(f, body, t, manga);
+        screens::help::render(f, body, t, manga, app.posters.draws_images());
     }
     render_footer(f, app, footer, t);
 }
