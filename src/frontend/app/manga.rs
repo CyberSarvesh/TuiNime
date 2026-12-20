@@ -62,6 +62,8 @@ pub struct PageKey {
     pub page: usize,
     /// Cells per page.
     pub width: u16,
+    /// Cells across the screen, the most any picture can have.
+    pub full: u16,
     /// Whether the next page was asked for beside it.
     pub pair: bool,
 }
@@ -411,6 +413,7 @@ impl App {
         let key = PageKey {
             page: r.page,
             width: per_page,
+            full: width,
             pair: partner.is_some(),
         };
         if r.asked == Some(key) || r.image.as_ref().is_some_and(|i| i.key == key) {
