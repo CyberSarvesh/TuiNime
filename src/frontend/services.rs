@@ -3,13 +3,14 @@
 //! Every network call runs on its own task and reports back through one channel, so the
 //! render loop never waits on the network (it keeps drawing "searching…" etc. meanwhile).
 
+use image::DynamicImage;
 use ratatui::layout::Size;
 use ratatui_image::{picker::Picker, sliced::SlicedProtocol, FilterType, Resize};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::manga::{Chapter, ChapterList, PageRef, Pages};
 use crate::backend::{Anime, Catalog, Episode, EpisodeList, Streams};
-use crate::frontend::app::PageImage;
+use crate::frontend::app::{PageImage, PageKey};
 
 /// Results delivered from background tasks to `App::on_background`.
 pub enum BgEvent {
@@ -201,13 +202,25 @@ pub fn spawn_page(
     seq: u64,
     picker: Picker,
     page: PageRef,
-    key: (usize, u16),
+    partner: Option<PageRef>,
+    key: PageKey,
 ) {
     tokio::spawn(async move {
-        let result = match catalog.page_bytes(&page).await {
-            Ok(bytes) => tokio::task::spawn_blocking(move || encode_page(&picker, &bytes, key))
-                .await
-                .unwrap_or_else(|e| Err(e.to_string())),
+        let fetched = async {
+            let first = catalog.page_bytes(&page).await?;
+            // without its neighbour the page is still worth showing
+            let second = match &partner {
+                Some(p) => catalog.page_bytes(p).await.ok(),
+                None => None,
+            };
+            anyhow::Ok((first, second))
+        };
+        let result = match fetched.await {
+            Ok((first, second)) => tokio::task::spawn_blocking(move || {
+                encode_page(&picker, &first, second.as_deref(), key)
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string())),
             Err(e) => Err(format!("{e:#}")),
         };
         let _ = tx.send(BgEvent::PageImage { seq, result });
@@ -222,11 +235,41 @@ pub fn spawn_prefetch_page(catalog: Catalog, page: PageRef) {
     });
 }
 
-/// Scale the page to `key.1` cells wide, keeping its shape.
-fn encode_page(picker: &Picker, bytes: &[u8], key: (usize, u16)) -> Result<PageImage, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("bad image: {e}"))?;
+/// Put two pages side by side, the first on the right as manga reads. A page that is already
+/// wider than tall is a printed spread and stays on its own. Returns how many pages are shown.
+pub(crate) fn spread(first: DynamicImage, second: Option<DynamicImage>) -> (DynamicImage, usize) {
+    let wide = |i: &DynamicImage| i.width() > i.height();
+    let Some(second) = second.filter(|s| !wide(s) && !wide(&first)) else {
+        return (first, 1);
+    };
+    let height = first.height();
+    let second = second.resize(u32::MAX / 2, height, FilterType::Lanczos3);
+    let mut both = image::RgbaImage::new(second.width() + first.width(), height);
+    image::imageops::replace(&mut both, &second.to_rgba8(), 0, 0);
+    image::imageops::replace(&mut both, &first.to_rgba8(), i64::from(second.width()), 0);
+    (DynamicImage::ImageRgba8(both), 2)
+}
+
+/// A joined pair or a printed spread gets the room of two pages; a lone page keeps its own.
+pub(crate) fn columns(key: PageKey, width: u32, height: u32) -> u16 {
+    if key.pair && width > height {
+        key.width * 2
+    } else {
+        key.width
+    }
+}
+
+/// Scale to `key.width` cells per page, keeping the shape.
+fn encode_page(
+    picker: &Picker,
+    first: &[u8],
+    second: Option<&[u8]>,
+    key: PageKey,
+) -> Result<PageImage, String> {
+    let load = |b: &[u8]| image::load_from_memory(b).map_err(|e| format!("bad image: {e}"));
+    let (img, span) = spread(load(first)?, second.and_then(|b| load(b).ok()));
     let font = picker.font_size();
-    let cols = key.1;
+    let cols = columns(key, img.width(), img.height());
     let pixels_high = u64::from(cols) * u64::from(font.width) * u64::from(img.height())
         / u64::from(img.width().max(1));
     let rows = (pixels_high / u64::from(font.height.max(1))).clamp(1, 2000) as u16;
@@ -237,10 +280,12 @@ fn encode_page(picker: &Picker, bytes: &[u8], key: (usize, u16)) -> Result<PageI
         Resize::Scale(Some(FilterType::Lanczos3)),
     )
     .map_err(|e| e.to_string())?;
-    let rows = protocol.size().height;
+    let size = protocol.size();
     Ok(PageImage {
         protocol,
-        rows,
+        cols: size.width,
+        rows: size.height,
+        span,
         key,
     })
 }

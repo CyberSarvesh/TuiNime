@@ -17,6 +17,8 @@ use crate::frontend::ui::carousel::CarouselState;
 const DEFAULT_ZOOM: u16 = 90;
 const MIN_ZOOM: u16 = 30;
 const ZOOM_STEP: u16 = 10;
+/// Narrowest screen, in cells, that gets two pages side by side.
+const MIN_SPREAD: u16 = 100;
 /// Rows moved by one `j`/`k` or wheel notch.
 const SCROLL_STEP: u16 = 4;
 /// Pages fetched ahead of the one being read.
@@ -54,12 +56,24 @@ impl MangaState {
     }
 }
 
-/// An encoded page, ready to draw.
+/// What an encoded picture was asked to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageKey {
+    pub page: usize,
+    /// Cells per page.
+    pub width: u16,
+    /// Whether the next page was asked for beside it.
+    pub pair: bool,
+}
+
+/// An encoded page or pair of pages, ready to draw.
 pub struct PageImage {
     pub protocol: SlicedProtocol,
+    pub cols: u16,
     pub rows: u16,
-    /// Which page at which width this is.
-    pub key: (usize, u16),
+    /// How many pages the picture shows.
+    pub span: usize,
+    pub key: PageKey,
 }
 
 /// The reader. `seq` numbers every request so late replies are dropped.
@@ -72,13 +86,15 @@ pub struct ReaderState {
     pub at: usize,
     pub pages: Vec<PageRef>,
     pub page: usize,
+    /// Set after turning back: the page the view has to lead up to.
+    until: Option<usize>,
     pub image: Option<PageImage>,
     pub error: Option<String>,
     pub top: u16,
     /// Furthest `top` can go, and the body size; both written by the renderer.
     pub top_max: Cell<u16>,
     pub view: Cell<(u16, u16)>,
-    asked: Option<(usize, u16)>,
+    asked: Option<PageKey>,
     pub seq: u64,
 }
 
@@ -300,6 +316,7 @@ impl App {
             at: 0,
             pages: Vec::new(),
             page,
+            until: None,
             image: None,
             error: None,
             top: 0,
@@ -355,6 +372,17 @@ impl App {
         match result {
             Ok(got) => {
                 r.at = got.at;
+                if r.page == usize::MAX {
+                    // turned back into this chapter: show its end
+                    let end = got.pages.len();
+                    let step = if self.two_pages && r.view.get().0 >= MIN_SPREAD {
+                        2
+                    } else {
+                        1
+                    };
+                    r.page = end.saturating_sub(step);
+                    r.until = Some(end);
+                }
                 r.page = r.page.min(got.pages.len() - 1);
                 r.pages = got.pages;
                 self.sync_reader();
@@ -375,7 +403,16 @@ impl App {
         if r.pages.is_empty() || r.error.is_some() || width == 0 {
             return;
         }
-        let key = (r.page, self.zoom.min(width));
+        let pair = self.two_pages && width >= MIN_SPREAD;
+        let per_page = self.zoom.min(if pair { width / 2 } else { width });
+        // the cover stands alone, so the pairs match the printed ones
+        let partner = (pair && r.page > 0 && r.page + 1 < r.until.unwrap_or(r.pages.len()))
+            .then(|| r.pages[r.page + 1].clone());
+        let key = PageKey {
+            page: r.page,
+            width: per_page,
+            pair: partner.is_some(),
+        };
         if r.asked == Some(key) || r.image.as_ref().is_some_and(|i| i.key == key) {
             return;
         }
@@ -387,6 +424,7 @@ impl App {
             r.seq,
             self.posters.picker(),
             r.pages[r.page].clone(),
+            partner,
             key,
         );
     }
@@ -401,9 +439,19 @@ impl App {
         r.asked = None;
         match result {
             Ok(image) => {
-                if r.image.as_ref().is_none_or(|old| old.key.0 != image.key.0) {
+                // turned back further than this picture reaches: show the page after it
+                if r.until.is_some_and(|u| r.page + image.span < u) {
+                    r.page += image.span;
+                    self.sync_reader();
+                    return;
+                }
+                if r.image
+                    .as_ref()
+                    .is_none_or(|old| old.key.page != image.key.page)
+                {
                     r.top = 0;
                 }
+                let next = r.page + image.span;
                 r.image = Some(image);
                 self.generation += 1;
                 let chapter = r.list.chapters[r.chapter].label();
@@ -414,7 +462,7 @@ impl App {
                         page: r.page,
                     },
                 );
-                for page in r.pages.iter().skip(r.page + 1).take(AHEAD) {
+                for page in r.pages.iter().skip(next).take(AHEAD) {
                     services::spawn_prefetch_page(self.backend.catalog(), page.clone());
                 }
                 self.save_state();
@@ -433,11 +481,15 @@ impl App {
 
     pub(super) fn on_key_reader(&mut self, key: KeyEvent) {
         let zoom = self.zoom;
+        let two_pages = self.two_pages;
         let Some(r) = self.reader.as_mut() else {
             self.view = AppView::Browse;
             return;
         };
-        let width = r.view.get().0;
+        let mut width = r.view.get().0;
+        if two_pages && width >= MIN_SPREAD {
+            width /= 2;
+        }
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => self.leave_reader(),
             KeyCode::Char('j') | KeyCode::Down => self.scroll_page(true),
@@ -457,6 +509,18 @@ impl App {
             KeyCode::Char(' ') | KeyCode::Char('n') | KeyCode::Left => self.turn(true),
             KeyCode::Char('p') | KeyCode::Right => self.turn(false),
             KeyCode::Char('r') if r.error.is_some() => self.load_pages(0),
+            KeyCode::Char('d') => {
+                self.two_pages = !two_pages;
+                r.until = None;
+                r.top = 0;
+                self.status = Status::info(if self.two_pages {
+                    "two pages side by side"
+                } else {
+                    "one page"
+                });
+                self.sync_reader();
+                self.save_state();
+            }
             _ => {}
         }
     }
@@ -479,9 +543,26 @@ impl App {
         if r.pages.is_empty() {
             return;
         }
-        let last = r.pages.len() - 1;
-        if (forward && r.page < last) || (!forward && r.page > 0) {
-            r.page = if forward { r.page + 1 } else { r.page - 1 };
+        // a picture still loading counts as one page
+        let span = r
+            .image
+            .as_ref()
+            .filter(|i| i.key.page == r.page)
+            .map_or(1, |i| i.span);
+        let ahead = r.page + span;
+        if (forward && ahead < r.pages.len()) || (!forward && r.page > 0) {
+            if forward {
+                r.page = ahead;
+                r.until = None;
+            } else {
+                let step = if self.two_pages && r.view.get().0 >= MIN_SPREAD {
+                    2
+                } else {
+                    1
+                };
+                r.until = Some(r.page);
+                r.page = r.page.saturating_sub(step);
+            }
             r.error = None;
             r.top = 0;
             self.sync_reader();
@@ -503,6 +584,7 @@ impl App {
         r.chapter = next;
         // clamped to the real last page once the page list arrives
         r.page = if forward { 0 } else { usize::MAX };
+        r.until = None;
         r.top = 0;
         if let Some(m) = self.manga.as_mut() {
             m.selected = next;

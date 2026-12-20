@@ -70,6 +70,7 @@ const MANGA: (&str, &[(&str, &str)]) = (
         ("space n ←", "next page"),
         ("p →", "previous page"),
         ("+ -", "zoom"),
+        ("d", "one or two pages"),
         ("r", "retry"),
         ("esc", "back"),
     ],

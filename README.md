@@ -247,6 +247,8 @@ cargo install --path .   # or install the tuinime command
 
 Press <kbd>Tab</kbd> on the browse screen to switch between anime and manga. A show's page says how many chapters of its manga can be read; press <kbd>m</kbd> to open it.
 
+On a screen at least 100 columns wide the reader shows two pages side by side, right page first, with the cover and printed spreads on their own.
+
 Pages need a terminal that draws images (Sixel, Kitty or iTerm2). On Windows, use **Windows Terminal**.
 
 | key | does |
@@ -256,6 +258,7 @@ Pages need a terminal that draws images (Sixel, Kitty or iTerm2). On Windows, us
 | <kbd>Space</kbd> / <kbd>n</kbd> / <kbd>←</kbd> | next page (manga reads right to left) |
 | <kbd>p</kbd> / <kbd>→</kbd> | previous page |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom |
+| <kbd>d</kbd> | one page ↔ two side by side |
 | <kbd>Esc</kbd> | back |
 
 Chapters are English and come from three sources, merged chapter by chapter:

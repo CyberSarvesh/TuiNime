@@ -89,12 +89,50 @@ pub fn parse_key(label: &str) -> ChapterKey {
     ChapterKey { season, number }
 }
 
+/// Words that number something other than the chapters themselves.
+const NOT_CHAPTERS: [&str; 8] = [
+    "extra", "omake", "special", "bonus", "side", "volume", "vol", "vol.",
+];
+
+/// Some series have their own word for a chapter (Black Clover's "Page 12", "Mission 12").
+/// When most of a source's list is one word and a number, that number is the chapter's.
+fn read_own_word(list: &mut [SourceChapter]) {
+    fn split(c: &SourceChapter) -> Option<(String, i64)> {
+        let Number::Extra(name) = &c.key.number else {
+            return None;
+        };
+        let (word, number) = name.split_once(' ')?;
+        let number = number.parse::<f64>().ok().filter(|n| n.is_finite())?;
+        Some((word.to_lowercase(), (number * 1000.0).round() as i64))
+    }
+    let mut counts = std::collections::HashMap::new();
+    for (word, _) in list.iter().filter_map(split) {
+        *counts.entry(word).or_insert(0) += 1;
+    }
+    let total = list.len();
+    let Some(own) = counts
+        .into_iter()
+        .find(|(word, n)| n * 2 > total && !NOT_CHAPTERS.contains(&word.as_str()))
+        .map(|(word, _)| word)
+    else {
+        return;
+    };
+    for c in list {
+        if let Some((_, number)) = split(c).filter(|(word, _)| *word == own) {
+            c.key.number = Number::Chapter(number);
+        }
+    }
+}
+
 /// Union the sources' lists by chapter. `lists` is in preference order.
 ///
 /// When one source numbers by season and another doesn't, their numbers can't be matched,
 /// so only the longest list is used.
 pub fn merge(lists: Vec<(usize, Vec<SourceChapter>)>) -> Vec<Chapter> {
     let mut lists: Vec<_> = lists.into_iter().filter(|(_, l)| !l.is_empty()).collect();
+    for (_, list) in &mut lists {
+        read_own_word(list);
+    }
     let seasonal = |l: &[SourceChapter]| l.iter().any(|c| c.key.season > 0);
     if lists.iter().any(|(_, l)| seasonal(l)) && lists.iter().any(|(_, l)| !seasonal(l)) {
         // `max_by_key` keeps the last of equals, so reverse to prefer the earlier source
@@ -230,6 +268,31 @@ mod tests {
                 ("Side Story 3".to_string(), vec![0]),
             ]
         );
+    }
+
+    #[test]
+    fn a_series_own_word_for_chapter_is_read_as_the_number() {
+        let merged = merge(vec![
+            (0, list(&["Chapter 1", "Chapter 2"])),
+            (1, list(&["Page 1", "Page 2", "Page 10", "Omake 1"])),
+        ]);
+        assert_eq!(
+            shape(&merged),
+            [
+                ("1".to_string(), vec![0, 1]),
+                ("2".to_string(), vec![0, 1]),
+                ("10".to_string(), vec![1]),
+                ("Omake 1".to_string(), vec![1]),
+            ]
+        );
+    }
+
+    #[test]
+    fn extras_and_volumes_are_not_taken_for_chapters() {
+        let merged = merge(vec![(0, list(&["Volume 1", "Volume 2"]))]);
+        assert_eq!(merged[0].label(), "Volume 1");
+        let merged = merge(vec![(0, list(&["Extra 1"]))]);
+        assert_eq!(merged[0].label(), "Extra 1");
     }
 
     #[test]

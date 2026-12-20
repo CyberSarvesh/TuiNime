@@ -27,6 +27,8 @@ pub struct Saved {
     pub continue_reading: Vec<Anime>,
     /// Where reading stopped, by manga id.
     pub reading: HashMap<String, Bookmark>,
+    /// The reader was switched from two pages to one.
+    pub single_page: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -93,6 +95,7 @@ mod tests {
                 },
             )]
             .into(),
+            single_page: true,
         };
         save(&path, &saved).unwrap();
         assert_eq!(load(&path), saved);

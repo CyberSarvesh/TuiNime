@@ -1,5 +1,5 @@
 mod manga;
-pub use manga::{Chapters, MangaLine, MangaState, PageImage, ReaderState};
+pub use manga::{Chapters, MangaLine, MangaState, PageImage, PageKey, ReaderState};
 
 use std::collections::HashMap;
 
@@ -68,6 +68,8 @@ pub struct App {
     pub reading: HashMap<String, Bookmark>,
     /// Reader page width in cells.
     zoom: u16,
+    /// Read two pages side by side where the screen is wide enough.
+    pub two_pages: bool,
     /// Bumped when the picture on screen changes, so leftover pixels get cleared.
     pub generation: u64,
     manga_return: AppView,
@@ -123,6 +125,7 @@ impl App {
             manga_pick: None,
             reading: HashMap::new(),
             zoom: Self::default_zoom(),
+            two_pages: true,
             generation: 0,
             manga_return: AppView::Browse,
             detail_return: AppView::Browse,
@@ -144,6 +147,7 @@ impl App {
         }
         self.shelved[ROW_CONTINUE].set_items(saved.continue_reading);
         self.reading = saved.reading;
+        self.two_pages = !saved.single_page;
         if saved.manga_mode {
             std::mem::swap(&mut self.carousels, &mut self.shelved);
             self.manga_mode = true;
@@ -163,6 +167,7 @@ impl App {
             manga_mode: self.manga_mode,
             continue_reading: manga_rows[ROW_CONTINUE].items.clone(),
             reading: self.reading.clone(),
+            single_page: !self.two_pages,
             theme: self.theme.kind,
             dub: self.dub,
             recent_searches: self.recent_searches.clone(),

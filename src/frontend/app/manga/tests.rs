@@ -3,6 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui_image::picker::{Picker, ProtocolType};
+use ratatui_image::sliced::SlicedProtocol;
 
 use super::*;
 use crate::backend::manga::{merge, parse_key, SourceChapter};
@@ -293,4 +294,114 @@ async fn tiny_windows_do_not_panic() {
         draw(&app, w, h);
         app.view = AppView::Reader;
     }
+}
+
+/// Stand in for the background task: deliver the picture last asked for, showing `span` pages.
+async fn arrive(app: &mut App, span: usize) {
+    draw(app, 160, 40);
+    app.sync_reader();
+    let r = app.reader.as_ref().unwrap();
+    let (seq, key) = (r.seq, r.asked.expect("a picture was asked for"));
+    let protocol = SlicedProtocol::new(&Picker::halfblocks(), portrait(1), None).unwrap();
+    let image = PageImage {
+        protocol,
+        cols: 10,
+        rows: 10,
+        span,
+        key,
+    };
+    app.on_background(BgEvent::PageImage {
+        seq,
+        result: Ok(image),
+    })
+    .await;
+}
+
+fn portrait(shade: u8) -> image::DynamicImage {
+    let pixel = image::Rgba([shade, 0, 0, 255]);
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(20, 30, pixel))
+}
+
+#[tokio::test]
+async fn two_pages_are_the_default_and_turn_together() {
+    let mut app = graphic_app();
+    reading(&mut app, &["1"], 1, 7).await;
+    arrive(&mut app, 1).await; // the cover
+    assert!(!reader(&app).image.as_ref().unwrap().key.pair);
+    press(&mut app, KeyCode::Left).await;
+    arrive(&mut app, 2).await;
+    assert_eq!(reader(&app).page, 1);
+    assert!(draw(&app, 160, 40).contains("page 2-3/7"));
+    press(&mut app, KeyCode::Left).await;
+    arrive(&mut app, 2).await;
+    assert_eq!(reader(&app).page, 3);
+    press(&mut app, KeyCode::Right).await;
+    arrive(&mut app, 2).await;
+    assert_eq!(reader(&app).page, 1);
+    press(&mut app, KeyCode::Right).await;
+    arrive(&mut app, 1).await;
+    assert_eq!(reader(&app).page, 0);
+}
+
+#[tokio::test]
+async fn turning_back_past_a_wide_page_skips_nothing() {
+    let mut app = graphic_app();
+    reading(&mut app, &["1"], 1, 7).await;
+    app.reader.as_mut().unwrap().page = 5;
+    draw(&app, 160, 40);
+    press(&mut app, KeyCode::Right).await;
+    assert_eq!(reader(&app).page, 3);
+    arrive(&mut app, 1).await; // page 3 stands alone, so page 4 must still be seen
+    assert_eq!(reader(&app).page, 4);
+    arrive(&mut app, 1).await;
+    assert_eq!(reader(&app).page, 4);
+    assert!(!reader(&app).image.as_ref().unwrap().key.pair);
+}
+
+#[tokio::test]
+async fn d_switches_to_one_page() {
+    let mut app = graphic_app();
+    reading(&mut app, &["1"], 1, 7).await;
+    app.reader.as_mut().unwrap().page = 1;
+    press(&mut app, KeyCode::Char('d')).await;
+    assert!(!app.two_pages);
+    arrive(&mut app, 1).await;
+    assert!(!reader(&app).image.as_ref().unwrap().key.pair);
+    press(&mut app, KeyCode::Left).await;
+    assert_eq!(reader(&app).page, 2);
+}
+
+#[test]
+fn a_spread_puts_the_first_page_on_the_right() {
+    let (both, span) = crate::frontend::services::spread(portrait(1), Some(portrait(2)));
+    let both = both.to_rgba8();
+    assert_eq!((span, both.width()), (2, 40));
+    assert_eq!((both.get_pixel(0, 0)[0], both.get_pixel(39, 0)[0]), (2, 1));
+    let wide = portrait(3).rotate90();
+    assert_eq!(
+        crate::frontend::services::spread(portrait(1), Some(wide)).1,
+        1
+    );
+}
+
+#[test]
+fn a_page_beside_a_printed_spread_keeps_its_size() {
+    let key = PageKey {
+        page: 1,
+        width: 90,
+        pair: true,
+    };
+    let columns = crate::frontend::services::columns;
+    assert_eq!(columns(key, 40, 30), 180);
+    assert_eq!(columns(key, 20, 30), 90);
+}
+
+#[tokio::test]
+async fn a_narrow_screen_reads_one_page() {
+    let mut app = graphic_app();
+    reading(&mut app, &["1"], 1, 7).await;
+    app.reader.as_mut().unwrap().page = 1;
+    draw(&app, 80, 30);
+    app.sync_reader();
+    assert!(!reader(&app).asked.unwrap().pair);
 }
