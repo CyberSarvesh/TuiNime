@@ -117,7 +117,7 @@ async fn press(app: &mut App, rec: &mut Recorder, code: KeyCode, ms: u32) {
 #[ignore = "network; records the README demo"]
 async fn record_demo() {
     let mut app = App::new(PosterRenderer::new(
-        ratatui_image::picker::Picker::from_fontsize((10, 20)),
+        ratatui_image::picker::Picker::halfblocks(),
     ));
     let mut rec = Recorder::new();
 

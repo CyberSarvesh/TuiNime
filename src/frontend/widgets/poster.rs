@@ -8,13 +8,31 @@ use std::collections::HashMap;
 
 use ratatui::layout::Rect;
 use ratatui::Frame;
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
 use ratatui_image::StatefulImage;
 
 use crate::backend::cache::ImageCache;
 
 const MAX_CACHED_STATES: usize = 64;
+
+/// Ask the terminal which image protocol it speaks. Call once, after entering the alternate
+/// screen and before reading events.
+pub fn detect_picker() -> Picker {
+    let mut picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
+    let windows_terminal = std::env::var_os("WT_SESSION").is_some();
+    if needs_sixel_override(picker.protocol_type(), windows_terminal) {
+        // Windows Terminal often doesn't answer the query; it draws Sixel in 10x20 cells,
+        // which is also the size `halfblocks()` assumes.
+        picker = Picker::halfblocks();
+        picker.set_protocol_type(ProtocolType::Sixel);
+    }
+    picker
+}
+
+fn needs_sixel_override(detected: ProtocolType, windows_terminal: bool) -> bool {
+    windows_terminal && detected == ProtocolType::Halfblocks
+}
 
 pub struct PosterRenderer {
     picker: Picker,
@@ -44,14 +62,25 @@ impl PosterRenderer {
             if states.len() >= MAX_CACHED_STATES {
                 states.clear();
             }
-            let mut picker = self.picker;
-            states.insert(key.clone(), picker.new_resize_protocol(img));
+            states.insert(key.clone(), self.picker.new_resize_protocol(img));
         }
         if let Some(state) = states.get_mut(&key) {
-            f.render_stateful_widget(StatefulImage::new(None), area, state);
+            f.render_stateful_widget(StatefulImage::default(), area, state);
             true
         } else {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_silent_windows_terminal_is_forced_to_sixel() {
+        assert!(needs_sixel_override(ProtocolType::Halfblocks, true));
+        assert!(!needs_sixel_override(ProtocolType::Halfblocks, false));
+        assert!(!needs_sixel_override(ProtocolType::Kitty, true));
     }
 }

@@ -151,7 +151,7 @@ pub(crate) mod testkit {
 
     pub fn app() -> App {
         App::new(PosterRenderer::new(
-            ratatui_image::picker::Picker::from_fontsize((8, 16)),
+            ratatui_image::picker::Picker::halfblocks(),
         ))
     }
 

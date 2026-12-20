@@ -41,10 +41,7 @@ async fn main() -> Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    // Ask the terminal which image protocol it supports (Kitty / Sixel / iTerm2) once, after
-    // entering the alternate screen and before reading events; fall back to unicode halfblocks.
-    let picker = ratatui_image::picker::Picker::from_query_stdio()
-        .unwrap_or_else(|_| ratatui_image::picker::Picker::from_fontsize((8, 16)));
+    let picker = frontend::widgets::poster::detect_picker();
     let mut app = App::new(frontend::widgets::poster::PosterRenderer::new(picker));
     if let Some(path) = frontend::persist::default_path() {
         app.restore(path);
@@ -128,6 +125,7 @@ async fn run_app<B>(
 ) -> Result<()>
 where
     B: ratatui::backend::Backend,
+    B::Error: Send + Sync + 'static,
 {
     let mut last_screen = None;
     loop {
