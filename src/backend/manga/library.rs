@@ -198,6 +198,28 @@ mod live {
     use super::*;
     use crate::backend::manga::PageStore;
 
+    /// The AniList queries the manga work added or changed.
+    #[tokio::test]
+    #[ignore = "needs network"]
+    async fn live_manga_anilist() {
+        use crate::backend::providers::traits::MetadataProvider;
+        let anilist = crate::backend::AniListClient::new();
+        for q in ["naruto", "gundam", "monogatari"] {
+            let found = anilist.search(q, 20).await.unwrap();
+            assert!(!found.is_empty(), "{q}");
+            let tagged = found.iter().filter(|a| a.has_manga).count();
+            println!("search {q}: {} shows, {tagged} with a manga", found.len());
+        }
+        for sort in ["TRENDING_DESC", "POPULARITY_DESC"] {
+            let list = anilist.manga_list(sort, 20).await.unwrap();
+            assert!(!list.is_empty(), "{sort}");
+            println!("{sort}: {} manga, first {}", list.len(), list[0].title);
+        }
+        let found = anilist.manga_search("frieren", 5).await.unwrap();
+        println!("manga search frieren: {}", found.len());
+        assert!(!found.is_empty());
+    }
+
     /// `cargo test live_manga -- --ignored --nocapture`
     #[tokio::test]
     #[ignore = "needs network"]

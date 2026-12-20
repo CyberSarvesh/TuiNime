@@ -1,6 +1,6 @@
 # Manga support: design
 
-Status: proposed, not yet approved.
+Status: approved and implemented. The browse rows are limited to Japanese manga.
 
 ## Why
 
