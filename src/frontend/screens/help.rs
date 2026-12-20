@@ -76,10 +76,29 @@ const MANGA: (&str, &[(&str, &str)]) = (
     ],
 );
 
-pub fn render(f: &mut Frame, area: Rect, t: Theme, manga: bool) {
+/// The same for a terminal without images, where pages open in mpv.
+const MANGA_MPV: (&str, &[(&str, &str)]) = (
+    "manga",
+    &[
+        ("arrows / hjkl", "pick a chapter"),
+        ("enter", "read it in mpv"),
+        ("← → in mpv", "next / previous page"),
+        ("↑ ↓ + - in mpv", "scroll, zoom"),
+        ("space n ←", "next chapter"),
+        ("p →", "previous chapter"),
+        ("enter r", "open it again"),
+        ("esc", "back"),
+    ],
+);
+
+pub fn render(f: &mut Frame, area: Rect, t: Theme, manga: bool, images: bool) {
     let sections: Vec<_> = SECTIONS
         .iter()
-        .map(|s| if manga && s.0 == "details" { &MANGA } else { s })
+        .map(|s| match (manga && s.0 == "details", images) {
+            (false, _) => s,
+            (true, true) => &MANGA,
+            (true, false) => &MANGA_MPV,
+        })
         .collect();
     let key_w = sections
         .iter()

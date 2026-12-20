@@ -34,19 +34,6 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         t,
     );
 
-    if !app.posters.draws_images() {
-        return message(
-            f,
-            body,
-            vec![
-                "this terminal can't show images".into(),
-                "reading needs Sixel, Kitty or iTerm2 support — on Windows, use Windows Terminal"
-                    .into(),
-                "esc to go back".into(),
-            ],
-            t,
-        );
-    }
     if let Some(e) = &r.error {
         return message(
             f,
@@ -58,6 +45,27 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
             ],
             t,
         );
+    }
+    if !app.posters.draws_images() {
+        let lines = if r.in_mpv {
+            vec![
+                "reading in mpv".into(),
+                "in its window: ← next page  ·  → back  ·  ↑ ↓ scroll  ·  + - zoom".into(),
+                "here: ← next chapter  ·  → previous  ·  esc close".into(),
+            ]
+        } else if r.mpv_closed {
+            vec![
+                "mpv closed".into(),
+                "enter to open it again  ·  ← → change chapter  ·  esc to go back".into(),
+            ]
+        } else {
+            vec![
+                format!("{} opening in mpv…", spinner_frame(app.tick)),
+                "this terminal can't show images, so pages open in a window".into(),
+                "enter to open it again  ·  esc to go back".into(),
+            ]
+        };
+        return message(f, body, lines, t);
     }
     match r.image.as_ref().filter(|i| i.key.page == r.page) {
         Some(image) => {
@@ -91,7 +99,8 @@ fn status_line(f: &mut Frame, r: &ReaderState, area: Rect, t: Theme) {
         return;
     };
     let mut text = format!(" {} · chapter {}", r.manga.title, chapter.label());
-    if !r.pages.is_empty() {
+    // mpv keeps its own place
+    if !r.pages.is_empty() && !r.in_mpv {
         let shown = r
             .image
             .as_ref()

@@ -3,6 +3,7 @@
 //! Every network call runs on its own task and reports back through one channel, so the
 //! render loop never waits on the network (it keeps drawing "searching…" etc. meanwhile).
 
+use futures::{StreamExt, TryStreamExt};
 use image::DynamicImage;
 use ratatui::layout::Size;
 use ratatui_image::{picker::Picker, sliced::SlicedProtocol, FilterType, Resize};
@@ -52,6 +53,11 @@ pub enum BgEvent {
     ChapterPages {
         seq: u64,
         result: Result<Pages, String>,
+    },
+    /// A chapter's pages saved to disk, in order, for mpv to show.
+    PageFiles {
+        seq: u64,
+        result: Result<Vec<std::path::PathBuf>, String>,
     },
     PageImage {
         seq: u64,
@@ -192,6 +198,27 @@ pub fn spawn_pages(
             .await
             .map_err(|e| format!("{e:#}"));
         let _ = tx.send(BgEvent::ChapterPages { seq, result });
+    });
+}
+
+pub fn spawn_page_files(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    seq: u64,
+    pages: Vec<PageRef>,
+) {
+    tokio::spawn(async move {
+        // a few at a time: kept in order, and gentle with the host
+        let result = futures::stream::iter(pages)
+            .map(|page| {
+                let catalog = catalog.clone();
+                async move { catalog.page_file(&page).await }
+            })
+            .buffered(4)
+            .try_collect::<Vec<_>>()
+            .await
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(BgEvent::PageFiles { seq, result });
     });
 }
 

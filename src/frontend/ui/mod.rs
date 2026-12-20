@@ -58,7 +58,7 @@ pub fn render(f: &mut Frame, app: &App) {
     }
     if app.show_help {
         let manga = app.manga_mode || matches!(app.view, AppView::Manga | AppView::Reader);
-        screens::help::render(f, body, t, manga);
+        screens::help::render(f, body, t, manga, app.posters.draws_images());
     }
     render_footer(f, app, footer, t);
 }
@@ -134,6 +134,8 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         "esc close"
     } else if app.view == AppView::Browse && app.manga_mode {
         "←→ move  ↑↓ rows  ⏎ open  tab anime  / search  ? help  q quit"
+    } else if app.view == AppView::Reader && !app.posters.draws_images() {
+        "space/← next chapter  → previous  ⏎ reopen  ? help  esc close"
     } else {
         hints(app.view)
     };

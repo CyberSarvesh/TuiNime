@@ -155,6 +155,10 @@ impl Catalog {
         self.pages.fetch(page).await
     }
 
+    pub async fn page_file(&self, page: &PageRef) -> Result<std::path::PathBuf> {
+        self.pages.file(page).await
+    }
+
     /// Subtitled (`false`) or dubbed (`true`) listings from now on.
     pub fn set_dub(&self, dub: bool) {
         self.aggregator.set_dub(dub);

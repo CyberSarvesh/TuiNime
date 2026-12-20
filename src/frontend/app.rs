@@ -211,6 +211,7 @@ impl App {
             BgEvent::Chapters { manga_id, result } => self.on_chapters(manga_id, result),
             BgEvent::ChapterPages { seq, result } => self.on_pages(seq, result),
             BgEvent::PageImage { seq, result } => self.on_page(seq, result),
+            BgEvent::PageFiles { seq, result } => self.on_page_files(seq, result).await,
             BgEvent::Trending(list) => {
                 if let Some(row) = self.rows_of(false).get_mut(ROW_TRENDING) {
                     row.set_items(list);
@@ -695,7 +696,9 @@ impl App {
         }
         // mpv closed on its own (window closed / episode ended) → leave the player overlay
         if let Ok(Some(exit)) = self.backend.player_mut().poll().await {
-            if self.view == AppView::Player {
+            if self.view == AppView::Reader {
+                self.on_reader_closed(exit);
+            } else if self.view == AppView::Player {
                 self.view = self.player_return;
                 self.status = match exit {
                     Exit::Finished => Status::info("playback finished"),

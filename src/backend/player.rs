@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use tokio::process::Child;
@@ -20,11 +20,32 @@ pub enum Exit {
 pub struct MpvPlayer {
     child: Option<Child>,
     ipc_path: Option<PathBuf>,
+    program: String,
 }
+
+/// Keys for reading manga in mpv: left is onward, as the pages run.
+const READING_KEYS: &str = "\
+LEFT playlist-next
+RIGHT playlist-prev
+SPACE playlist-next
+n playlist-next
+p playlist-prev
+UP add video-pan-y 0.05
+DOWN add video-pan-y -0.05
+k add video-pan-y 0.05
+j add video-pan-y -0.05
+WHEEL_UP add video-pan-y 0.05
+WHEEL_DOWN add video-pan-y -0.05
++ add video-zoom 0.1
+= add video-zoom 0.1
+- add video-zoom -0.1
+ESC quit
+";
 
 impl MpvPlayer {
     pub fn new() -> Self {
         Self {
+            program: "mpv".to_string(),
             child: None,
             ipc_path: None,
         }
@@ -73,23 +94,66 @@ impl MpvPlayer {
         args
     }
 
+    /// Write the page list and key bindings into `dir` and build mpv's arguments for them.
+    fn reading_args(
+        dir: &Path,
+        pages: &[PathBuf],
+        start: usize,
+        title: &str,
+    ) -> Result<Vec<String>> {
+        std::fs::create_dir_all(dir)?;
+        let list = dir.join("pages.m3u");
+        let lines: String = pages.iter().map(|p| format!("{}\n", p.display())).collect();
+        std::fs::write(&list, lines)?;
+        let keys = dir.join("input.conf");
+        std::fs::write(&keys, READING_KEYS)?;
+        Ok(vec![
+            format!("--force-media-title={title}"),
+            format!("--title=tuinime — {title}"),
+            "--force-window=immediate".to_string(),
+            "--window-maximized=yes".to_string(),
+            "--image-display-duration=inf".to_string(),
+            "--reset-on-next-file=video-pan-y".to_string(),
+            format!("--input-conf={}", keys.display()),
+            format!(
+                "--playlist-start={}",
+                start.min(pages.len().saturating_sub(1))
+            ),
+            format!("--playlist={}", list.display()),
+        ])
+    }
+
+    /// Show downloaded manga pages in mpv. Stops any existing playback first.
+    pub async fn read(&mut self, pages: &[PathBuf], start: usize, title: &str) -> Result<()> {
+        self.stop().await?;
+        let dir = std::env::temp_dir().join(format!("tuinime-read-{}", std::process::id()));
+        let args = Self::reading_args(&dir, pages, start, title)?;
+        self.child = Some(self.spawn(args)?);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn set_program(&mut self, program: &str) {
+        self.program = program.to_string();
+    }
+
+    fn spawn(&self, args: Vec<String>) -> Result<Child> {
+        tokio::process::Command::new(&self.program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .context("failed to spawn mpv — is it installed and on PATH? (https://mpv.io/install/)")
+    }
+
     /// Spawn mpv to play `source`. Stops any existing playback first.
     pub async fn play(&mut self, source: &StreamSource, title: &str) -> Result<()> {
         self.stop().await?;
 
         let ipc_path = Self::new_ipc_path();
-        let mut cmd = tokio::process::Command::new("mpv");
-        cmd.args(Self::args_for(source, title, &ipc_path))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-
-        let child = cmd.spawn().context(
-            "failed to spawn mpv — is it installed and on PATH? (https://mpv.io/install/)",
-        )?;
-
-        self.child = Some(child);
+        self.child = Some(self.spawn(Self::args_for(source, title, &ipc_path))?);
         self.ipc_path = Some(ipc_path);
         Ok(())
     }
@@ -203,6 +267,7 @@ mod tests {
         MpvPlayer {
             child: Some(child),
             ipc_path: None,
+            program: "mpv".to_string(),
         }
     }
 
@@ -222,6 +287,63 @@ mod tests {
         // 4 is mpv's "quit by signal or Ctrl+C", which is the user's choice
         assert_eq!(exit_of(&mut playing("exit 4")).await, Exit::Finished);
         assert_eq!(exit_of(&mut playing("exit 2")).await, Exit::Failed(2));
+    }
+
+    #[test]
+    fn pages_open_in_order_with_manga_arrow_keys() {
+        let dir = std::env::temp_dir().join(format!("tuinime-read-{}", uuid::Uuid::new_v4()));
+        let pages = [PathBuf::from("a.page"), PathBuf::from("b.page")];
+        let args = MpvPlayer::reading_args(&dir, &pages, 1, "Show · chapter 1").unwrap();
+        assert!(args.contains(&"--image-display-duration=inf".to_string()));
+        assert!(args.contains(&"--playlist-start=1".to_string()));
+        let list = std::fs::read_to_string(dir.join("pages.m3u")).unwrap();
+        assert_eq!(list, "a.page\nb.page\n");
+        let keys = std::fs::read_to_string(dir.join("input.conf")).unwrap();
+        assert!(keys.contains("LEFT playlist-next") && keys.contains("RIGHT playlist-prev"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[ignore = "needs mpv"]
+    fn real_mpv_shows_pages_from_a_list() {
+        if std::process::Command::new("mpv")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            println!("mpv isn't installed: skipped");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("tuinime-read-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // named like cached pages, so mpv has to tell what they are by their contents
+        let pages: Vec<PathBuf> = (1..=3u32)
+            .map(|n| {
+                let path = dir.join(format!("{n}.page"));
+                image::RgbImage::new(20 * n, 30 * n)
+                    .save_with_format(&path, image::ImageFormat::Png)
+                    .unwrap();
+                path
+            })
+            .collect();
+        let mut args = MpvPlayer::reading_args(&dir, &pages, 0, "test").unwrap();
+        args.extend(
+            [
+                "--vo=null",
+                "--image-display-duration=0.2",
+                "--keep-open=no",
+            ]
+            .map(String::from),
+        );
+        let out = std::process::Command::new("mpv")
+            .args(args)
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        println!("{log}");
+        assert!(out.status.success());
+        assert_eq!(log.matches("Playing: ").count(), 3);
+        assert!(!log.contains("Failed to"), "{log}");
     }
 
     #[tokio::test]

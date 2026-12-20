@@ -62,6 +62,14 @@ impl PageStore {
         Ok(bytes)
     }
 
+    /// Where the page is on disk, fetching it first if need be.
+    pub async fn file(&self, page: &PageRef) -> Result<PathBuf> {
+        self.fetch(page).await?;
+        let path = self.path_for(&page.url);
+        anyhow::ensure!(path.is_file(), "couldn't save the page");
+        Ok(path)
+    }
+
     /// Best effort: a page that can't be cached is still shown.
     async fn save(&self, url: &str, bytes: &[u8]) {
         let path = self.path_for(url);
