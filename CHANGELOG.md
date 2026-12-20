@@ -1,0 +1,27 @@
+# Changelog
+
+What changed for people using TuiNime. Version numbers follow the rules in [PUBLISHING.md](PUBLISHING.md#version-numbers).
+
+## Unreleased
+
+Planned as 0.2.0.
+
+### Added
+
+- Manga mode: browse and search manga, switched with <kbd>Tab</kbd>.
+- A show's page says how many chapters of its manga can be read; <kbd>m</kbd> opens it.
+- A built-in reader with scrolling, zoom, two pages side by side and resume.
+- Terminals without image support open chapters in mpv.
+- Chapters from MangaDex, WeebCentral and MangaPill, merged chapter by chapter.
+- Install with Scoop on Windows.
+
+### Fixed
+
+- mpv no longer keeps playing after tuinime is closed with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+- A video that mpv can't play is reported as an error instead of "playback finished".
+- A search with no results asks AniList once instead of repeating.
+- The offline list no longer shows a made-up "One Piece (Continue)" entry.
+
+## 0.1.0 - 2026-11-16
+
+First release: browse trending and seasonal anime, search, pick an episode and play it in mpv, with posters, themes and sub or dub.
