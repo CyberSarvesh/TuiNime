@@ -64,6 +64,10 @@ impl AniListClient {
             episodes: m.episodes,
             status: m.status.clone(),
             genres: m.genres.clone().unwrap_or_default(),
+            has_manga: m
+                .relations
+                .as_ref()
+                .is_some_and(|r| r.manga().next().is_some()),
             alt_titles: [&m.title.romaji, &m.title.english, &m.title.native]
                 .into_iter()
                 .flatten()
@@ -146,6 +150,7 @@ impl MetadataProvider for AniListClient {
                         episodes
                         status
                         genres
+                        relations { edges { node { type format } } }
                     }
                 }
             }
@@ -163,6 +168,107 @@ impl Default for AniListClient {
     fn default() -> Self {
         Self::new()
     }
+}
+
+// --- Manga ---
+
+const MANGA_FIELDS: &str = "id type format title { romaji english native } description \
+     coverImage { extraLarge large } bannerImage averageScore seasonYear status genres";
+
+impl AniListClient {
+    /// `sort` is an AniList `MediaSort`, such as `TRENDING_DESC`.
+    pub async fn manga_list(&self, sort: &str, limit: u8) -> Result<Vec<Anime>> {
+        let q = format!(
+            "query ($perPage: Int, $sort: [MediaSort]) {{ Page(perPage: $perPage) {{ \
+             media(sort: $sort, type: MANGA, format_in: [MANGA, ONE_SHOT], isAdult: false) \
+             {{ {MANGA_FIELDS} }} }} }}"
+        );
+        self.manga_page(&q, json!({ "perPage": limit, "sort": [sort] }))
+            .await
+    }
+
+    pub async fn manga_search(&self, query: &str, limit: u8) -> Result<Vec<Anime>> {
+        let q = format!(
+            "query ($search: String, $perPage: Int) {{ Page(perPage: $perPage) {{ \
+             media(search: $search, type: MANGA, format_in: [MANGA, ONE_SHOT], isAdult: false) \
+             {{ {MANGA_FIELDS} }} }} }}"
+        );
+        self.manga_page(&q, json!({ "search": query, "perPage": limit }))
+            .await
+    }
+
+    async fn manga_page(&self, query: &str, variables: serde_json::Value) -> Result<Vec<Anime>> {
+        let v = self.query(query, variables).await?;
+        let media: Vec<AnilistMedia> =
+            serde_json::from_value(v["data"]["Page"]["media"].clone()).context("parse manga")?;
+        Ok(media.iter().map(Self::map_media).collect())
+    }
+
+    /// The manga AniList relates to a show, the source work first.
+    pub async fn related_manga(&self, anime_id: &str) -> Result<Vec<Anime>> {
+        // ids AniList doesn't know (tests, stray state) have nothing related
+        let Ok(id) = anime_id.parse::<i64>() else {
+            return Ok(Vec::new());
+        };
+        let q = format!(
+            "query ($id: Int) {{ Media(id: $id, type: ANIME) {{ relations {{ edges {{ \
+             relationType node {{ {MANGA_FIELDS} }} }} }} }} }}"
+        );
+        let v = self.query(&q, json!({ "id": id })).await?;
+        parse_related(&v["data"]["Media"]["relations"])
+    }
+}
+
+fn parse_related(relations: &serde_json::Value) -> Result<Vec<Anime>> {
+    let edges = relations["edges"].as_array().context("parse relations")?;
+    let mut found = Vec::new();
+    for edge in edges {
+        let node = &edge["node"];
+        if !is_manga(node["type"].as_str(), node["format"].as_str()) {
+            continue;
+        }
+        let media: AnilistMedia =
+            serde_json::from_value(node.clone()).context("parse related manga")?;
+        let rank = match edge["relationType"].as_str() {
+            Some("SOURCE") => 0,
+            Some("ADAPTATION") => 1,
+            Some("ALTERNATIVE") => 2,
+            _ => 3,
+        };
+        found.push((rank, AniListClient::map_media(&media)));
+    }
+    found.sort_by_key(|(rank, _)| *rank);
+    Ok(found.into_iter().map(|(_, m)| m).collect())
+}
+
+/// A comic, not a light novel (which AniList also files under `MANGA`).
+fn is_manga(kind: Option<&str>, format: Option<&str>) -> bool {
+    kind == Some("MANGA") && matches!(format, Some("MANGA" | "ONE_SHOT"))
+}
+
+#[derive(Debug, Deserialize)]
+struct Relations {
+    edges: Vec<RelationEdge>,
+}
+
+impl Relations {
+    fn manga(&self) -> impl Iterator<Item = &RelationEdge> {
+        self.edges
+            .iter()
+            .filter(|e| is_manga(e.node.kind.as_deref(), e.node.format.as_deref()))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RelationEdge {
+    node: RelationNode,
+}
+
+#[derive(Debug, Deserialize)]
+struct RelationNode {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    format: Option<String>,
 }
 
 // --- AniList response shapes ---
@@ -183,6 +289,7 @@ struct AnilistMedia {
     episodes: Option<u32>,
     status: Option<String>,
     genres: Option<Vec<String>>,
+    relations: Option<Relations>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -228,7 +335,32 @@ fn strip_html(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_html;
+    use super::{parse_related, strip_html};
+    use serde_json::json;
+
+    #[test]
+    fn related_manga_puts_the_source_first_and_skips_novels() {
+        let node = |id: u32, format: &str| {
+            json!({
+                "id": id, "type": "MANGA", "format": format,
+                "title": { "english": format!("m{id}") }, "coverImage": {}
+            })
+        };
+        let relations = json!({ "edges": [
+            { "relationType": "SPIN_OFF", "node": node(1, "MANGA") },
+            { "relationType": "SOURCE", "node": node(2, "NOVEL") },
+            { "relationType": "ALTERNATIVE", "node": node(3, "MANGA") },
+            { "relationType": "ADAPTATION", "node": node(4, "ONE_SHOT") },
+            { "relationType": "SEQUEL", "node": { "id": 5, "type": "ANIME", "format": "TV",
+                "title": {}, "coverImage": {} } },
+        ]});
+        let ids: Vec<String> = parse_related(&relations)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, ["4", "3", "1"]);
+    }
 
     #[test]
     fn br_tags_become_newlines() {

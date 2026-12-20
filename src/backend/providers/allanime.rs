@@ -162,6 +162,7 @@ impl AnimeProvider for AllAnimeProvider {
                 status: None,
                 genres: vec![],
                 alt_titles: vec![],
+                has_manga: false,
             });
         }
         Ok(out)

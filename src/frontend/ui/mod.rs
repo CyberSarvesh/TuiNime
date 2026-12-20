@@ -168,6 +168,7 @@ pub(crate) mod testkit {
             status: None,
             genres: vec![],
             alt_titles: vec![],
+            has_manga: false,
         }
     }
 

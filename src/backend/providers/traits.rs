@@ -19,6 +19,9 @@ pub struct Anime {
     /// under its romaji title, so resolution searches these too.
     #[serde(default)]
     pub alt_titles: Vec<String>,
+    /// AniList lists a manga related to this show. Only filled in by search.
+    #[serde(default)]
+    pub has_manga: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

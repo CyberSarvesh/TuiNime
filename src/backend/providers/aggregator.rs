@@ -462,6 +462,7 @@ mod tests {
             status: None,
             genres: vec![],
             alt_titles: vec![],
+            has_manga: false,
         }
     }
 
@@ -517,6 +518,7 @@ mod live {
             status: None,
             genres: vec![],
             alt_titles: vec!["Sousou no Frieren".into()],
+            has_manga: false,
         };
         let list = agg.episodes_for(&anime).await.expect("episodes");
         println!(
@@ -553,6 +555,7 @@ mod live {
             status: None,
             genres: vec![],
             alt_titles: vec!["Sousou no Frieren".into()],
+            has_manga: false,
         };
         let list = agg.episodes_for(&anime).await.expect("episodes");
         println!("episodes from {} as {:?}", list.source, list.show);
