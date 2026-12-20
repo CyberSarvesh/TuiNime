@@ -180,7 +180,7 @@ impl AniListClient {
     pub async fn manga_list(&self, sort: &str, limit: u8) -> Result<Vec<Anime>> {
         let q = format!(
             "query ($perPage: Int, $sort: [MediaSort]) {{ Page(perPage: $perPage) {{ \
-             media(sort: $sort, type: MANGA, format_in: [MANGA, ONE_SHOT], isAdult: false) \
+             media(sort: $sort, type: MANGA, format_in: [MANGA, ONE_SHOT], countryOfOrigin: \"JP\", isAdult: false) \
              {{ {MANGA_FIELDS} }} }} }}"
         );
         self.manga_page(&q, json!({ "perPage": limit, "sort": [sort] }))
