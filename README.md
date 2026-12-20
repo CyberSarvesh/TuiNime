@@ -30,6 +30,7 @@ A cozy, poster-first TUI that streams straight into [mpv](https://mpv.io) — no
 - [📸 A closer look](#-a-closer-look)
 - [🚀 Quick start](#-quick-start)
 - [⌨️ Keys](#️-keys)
+- [📖 Manga](#-manga)
 - [🧭 How it works](#-how-it-works)
 - [📡 Video sources](#-video-sources)
 - [⚙️ Configuration & files](#️-configuration--files)
@@ -232,6 +233,31 @@ cargo install --path .   # or install the tuinime command
 </table>
 
 **Anywhere:** <kbd>?</kbd> help · <kbd>Ctrl</kbd>+<kbd>C</kbd> quit · mouse click selects, click again opens/plays · wheel scrolls. While mpv plays, <kbd>Esc</kbd> stops it.
+
+## 📖 Manga
+
+Press <kbd>Tab</kbd> on the browse screen to switch between anime and manga. A show's page says how many chapters of its manga can be read; press <kbd>m</kbd> to open it.
+
+Pages need a terminal that draws images (Sixel, Kitty or iTerm2). On Windows, use **Windows Terminal**.
+
+| key | does |
+|---|---|
+| <kbd>Enter</kbd> | read the highlighted chapter |
+| <kbd>j</kbd> <kbd>k</kbd> / wheel | scroll the page |
+| <kbd>Space</kbd> / <kbd>n</kbd> / <kbd>←</kbd> | next page (manga reads right to left) |
+| <kbd>p</kbd> / <kbd>→</kbd> | previous page |
+| <kbd>+</kbd> <kbd>-</kbd> | zoom |
+| <kbd>Esc</kbd> | back |
+
+Chapters are English and come from three sources, merged chapter by chapter:
+
+| source | notes |
+|---|---|
+| **MangaDex** | Public API. Tried first. Many licensed titles have few or no chapters. Pages are credited to the translating group. |
+| **WeebCentral** | Scraped, unofficial. Hosts licensed manga without permission and can break or disappear. |
+| **MangaPill** | Same caveats as WeebCentral; matched by exact title only. |
+
+tuinime uses ordinary requests only. If a source blocks it, that source is skipped.
 
 ## 🧭 How it works
 
