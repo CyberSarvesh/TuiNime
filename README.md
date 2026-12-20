@@ -13,6 +13,8 @@ A cozy, poster-first TUI that streams straight into [mpv](https://mpv.io) — no
 [![platforms](https://img.shields.io/badge/linux%20·%20macOS%20·%20windows-a89984?style=flat-square)](#-quick-start)
 [![license](https://img.shields.io/badge/license-MIT-d5c4a1?style=flat-square)](LICENSE)
 
+⭐ **Like it? Star the repo** — it helps others find tuinime. Want to help out? See [CONTRIBUTING](CONTRIBUTING.md).
+
 <br>
 
 <img src="docs/media/demo.gif" alt="tuinime demo: browsing trending shows, searching for Frieren, opening its episode list, the help popup, and switching themes" width="100%">
