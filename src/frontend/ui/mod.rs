@@ -105,7 +105,9 @@ pub fn hints(v: AppView) -> &'static str {
         AppView::Search => "type to search  ↑↓ pick  ⏎ open  esc clear/back  F1 help",
         AppView::Player => "esc stop  ? help",
         AppView::Manga => "←↑↓→ chapter  ⏎ read  [ ] scroll text  ? help  esc back",
-        AppView::Reader => "j k scroll  space/← next  → back  + - zoom  ? help  esc close",
+        AppView::Reader => {
+            "j k scroll  space/← next  → back  + - zoom  d 1/2 pages  ? help  esc close"
+        }
     }
 }
 

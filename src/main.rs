@@ -1,6 +1,7 @@
 mod backend;
 mod frontend;
 
+use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use std::io;
 
 use anyhow::Result;
@@ -138,13 +139,21 @@ where
             app.manga_pick.is_some(),
             app.generation,
         );
-        if last_screen != Some(screen) {
-            terminal.clear()?;
+        // Scrolling a Sixel page erases its area and draws it again. A synchronized update makes
+        // the terminal show only the finished frame; terminals without it ignore the request.
+        let _ = crossterm::execute!(std::io::stdout(), BeginSynchronizedUpdate);
+        let cleared = if last_screen != Some(screen) {
             last_screen = Some(screen);
-        }
+            terminal.clear()
+        } else {
+            Ok(())
+        };
         // draw is the only blocking call — if it jams, the outer `tokio::select!` on SIGINT still wins,
         // and the Ctrl+C key path below bypasses `app.on_key` throttling via instant `force_restore`.
-        terminal.draw(|f| frontend::ui::render(f, app))?;
+        let drawn =
+            cleared.and_then(|()| terminal.draw(|f| frontend::ui::render(f, app)).map(|_| ()));
+        let _ = crossterm::execute!(std::io::stdout(), EndSynchronizedUpdate);
+        drawn?;
 
         // race input vs background results (search / streams / trending) vs SIGINT, so results
         // show up immediately instead of waiting for the next tick, and Ctrl+C is never delayed

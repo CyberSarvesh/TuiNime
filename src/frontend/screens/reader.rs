@@ -59,9 +59,9 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
             t,
         );
     }
-    match r.image.as_ref().filter(|i| i.key.0 == r.page) {
+    match r.image.as_ref().filter(|i| i.key.page == r.page) {
         Some(image) => {
-            let width = image.key.1.min(body.width);
+            let width = image.cols.min(body.width);
             r.top_max.set(image.rows.saturating_sub(body.height));
             let top = r.top.min(r.top_max.get());
             let at = Rect {
@@ -92,7 +92,16 @@ fn status_line(f: &mut Frame, r: &ReaderState, area: Rect, t: Theme) {
     };
     let mut text = format!(" {} · chapter {}", r.manga.title, chapter.label());
     if !r.pages.is_empty() {
-        text.push_str(&format!(" · page {}/{}", r.page + 1, r.pages.len()));
+        let shown = r
+            .image
+            .as_ref()
+            .filter(|i| i.key.page == r.page)
+            .map_or(1, |i| i.span);
+        let mut number = (r.page + 1).to_string();
+        if shown == 2 {
+            number.push_str(&format!("-{}", r.page + 2));
+        }
+        text.push_str(&format!(" · page {number}/{}", r.pages.len()));
     }
     // credit whoever served and translated it
     if let Some((source, listed)) = chapter.sources.get(r.at) {
