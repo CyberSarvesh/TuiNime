@@ -22,10 +22,27 @@ mostly a version bump and a tag.
    secret. winget-releaser uses it to open pull requests from your fork of `winget-pkgs`.
    Fork [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) first.
 
+## Version numbers
+
+Versions are `MAJOR.MINOR.PATCH` ([semantic versioning](https://semver.org)).
+
+| Change | While below 1.0 | Example |
+|---|---|---|
+| Bug fix or a repaired source | raise the patch number | `0.2.0` → `0.2.1` |
+| New feature | raise the minor number | `0.2.1` → `0.3.0` |
+| Something that breaks what users rely on (saved settings, keys, commands) | raise the minor number and say so in the changelog | `0.3.0` → `0.4.0` |
+| Docs, tests or CI only | no release | |
+
+- **When to release:** once a feature is finished and has been tried by hand. A broken source gets a patch release right away.
+- **1.0.0:** when settings and keys are ready to be kept stable, and manga has been tried on Windows, macOS and Linux. After that, breaking changes raise the major number.
+- `Cargo.toml` holds the version, and the git tag must match it (`v0.2.0`).
+- Every pull request that changes what users see adds a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
+
 ## Every release
 
-1. Bump `version` in `Cargo.toml` (for example to `0.2.0`), run `cargo build` so `Cargo.lock`
-   updates, and commit.
+1. Pick the number from the rules above. Bump `version` in `Cargo.toml` (for example to `0.2.0`),
+   run `cargo build` so `Cargo.lock` updates, rename "Unreleased" in `CHANGELOG.md` to
+   `0.2.0 - YYYY-MM-DD` with a new empty "Unreleased" above it, and commit.
 2. Check that the release would build:
 
    ```bash

@@ -51,6 +51,7 @@ cargo test -- --ignored
 - Add or update a test for any behaviour you change. Tests in `cargo test` must work offline.
 - If you change how a screen looks, try it in a real terminal and attach a screenshot.
 - Update the README when you add or change a key, a source or an install step.
+- If users will notice the change, add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md). Don't change the version number; that happens at release time ([rules](PUBLISHING.md#version-numbers)).
 
 ## Sources
 
