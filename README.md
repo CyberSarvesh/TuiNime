@@ -134,6 +134,14 @@ The layout resizes with your terminal: posters keep their shape, cards stretch t
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/CyberSarvesh/TuiNime/releases/latest/download/tuinime-installer.ps1 | iex"
 ```
 
+**Windows** ([Scoop](https://scoop.sh), installs mpv too):
+
+```powershell
+scoop bucket add extras
+scoop bucket add tuinime https://github.com/CyberSarvesh/scoop-bucket
+scoop install tuinime
+```
+
 **macOS / Linux** (Homebrew):
 
 ```bash
@@ -159,13 +167,12 @@ These don't work yet, so use one of the options above for now.
 | Package manager | Status |
 |---|---|
 | winget (Windows) | [Submitted](https://github.com/microsoft/winget-pkgs/pull/481382), waiting for review |
-| Scoop (Windows) | Not published yet |
 | AUR (Arch Linux) | Not published yet |
 | crates.io (`cargo install tuinime`, `cargo binstall`) | Not published yet |
 
 ### mpv
 
-tuinime plays video in [mpv](https://mpv.io/installation/), so it needs to be on your `PATH`. The installers above don't include it, so install it separately:
+tuinime plays video in [mpv](https://mpv.io/installation/), so it needs to be on your `PATH`. Scoop installs it for you; the other installers don't, so install it separately:
 
 ```bash
 winget install shinchiro.mpv   # Windows
