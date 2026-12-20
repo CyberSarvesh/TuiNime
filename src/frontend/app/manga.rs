@@ -7,7 +7,7 @@ use ratatui_image::sliced::SlicedProtocol;
 
 use super::{short, App, AppView, ROW_CONTINUE, ROW_SEASON, ROW_TRENDING};
 use crate::backend::manga::{ChapterList, PageRef, Pages};
-use crate::backend::Anime;
+use crate::backend::{Anime, Exit};
 use crate::frontend::persist::{self, Bookmark};
 use crate::frontend::services;
 use crate::frontend::state::{SearchState, Status};
@@ -91,6 +91,8 @@ pub struct ReaderState {
     /// Set after turning back: the page the view has to lead up to.
     until: Option<usize>,
     pub image: Option<PageImage>,
+    /// The chapter is open in mpv, for terminals that can't show images.
+    pub in_mpv: bool,
     pub error: Option<String>,
     pub top: u16,
     /// Furthest `top` can go, and the body size; both written by the renderer.
@@ -320,6 +322,7 @@ impl App {
             page,
             until: None,
             image: None,
+            in_mpv: false,
             error: None,
             top: 0,
             top_max: Cell::new(0),
@@ -329,10 +332,7 @@ impl App {
         });
         self.view = AppView::Reader;
         self.add_continue_reading(manga);
-        // without images there is nothing to load; the screen says why
-        if self.posters.draws_images() {
-            self.load_pages(0);
-        }
+        self.load_pages(0);
     }
 
     fn add_continue_reading(&mut self, manga: Anime) {
@@ -353,6 +353,7 @@ impl App {
         r.seq += 1;
         r.pages.clear();
         r.image = None;
+        r.in_mpv = false;
         r.error = None;
         r.asked = None;
         services::spawn_pages(
@@ -387,7 +388,16 @@ impl App {
                 }
                 r.page = r.page.min(got.pages.len() - 1);
                 r.pages = got.pages;
-                self.sync_reader();
+                if self.posters.draws_images() {
+                    self.sync_reader();
+                } else {
+                    services::spawn_page_files(
+                        self.backend.catalog(),
+                        self.bg_tx.clone(),
+                        r.seq,
+                        r.pages.clone(),
+                    );
+                }
             }
             Err(e) => r.error = Some(short(&e)),
         }
@@ -395,7 +405,7 @@ impl App {
 
     /// Request the page on screen if it isn't ready at the current width.
     pub(super) fn sync_reader(&mut self) {
-        if self.view != AppView::Reader {
+        if self.view != AppView::Reader || !self.posters.draws_images() {
             return;
         }
         let Some(r) = self.reader.as_mut() else {
@@ -430,6 +440,59 @@ impl App {
             partner,
             key,
         );
+    }
+
+    /// The chapter is on disk: show it in mpv.
+    pub(super) async fn on_page_files(
+        &mut self,
+        seq: u64,
+        result: Result<Vec<std::path::PathBuf>, String>,
+    ) {
+        let Some(r) = self.reader.as_mut() else {
+            return;
+        };
+        if seq != r.seq {
+            return;
+        }
+        let files = match result {
+            Ok(files) => files,
+            Err(e) => {
+                if r.at + 1 < r.list.chapters[r.chapter].sources.len() {
+                    let next = r.at + 1;
+                    self.load_pages(next);
+                } else {
+                    r.error = Some(short(&e));
+                }
+                return;
+            }
+        };
+        let chapter = r.list.chapters[r.chapter].label();
+        let title = format!("{} · chapter {chapter}", r.manga.title);
+        match self.backend.player_mut().read(&files, r.page, &title).await {
+            Ok(()) => {
+                r.in_mpv = true;
+                let page = r.page;
+                self.reading
+                    .insert(r.manga.id.clone(), Bookmark { chapter, page });
+                self.save_state();
+            }
+            Err(e) => r.error = Some(short(&e.to_string())),
+        }
+    }
+
+    pub(super) fn on_reader_closed(&mut self, exit: Exit) {
+        let Some(r) = self.reader.as_mut() else {
+            return;
+        };
+        if !std::mem::take(&mut r.in_mpv) {
+            return;
+        }
+        match exit {
+            Exit::Finished => self.status = Status::info("mpv closed"),
+            Exit::Failed(code) => {
+                r.error = Some(format!("mpv couldn't show it (exit code {code})"))
+            }
+        }
     }
 
     pub(super) fn on_page(&mut self, seq: u64, result: Result<PageImage, String>) {
@@ -483,6 +546,17 @@ impl App {
     }
 
     pub(super) fn on_key_reader(&mut self, key: KeyEvent) {
+        if !self.posters.draws_images() {
+            // pages turn in the mpv window; here the keys move between chapters
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => self.leave_reader(),
+                KeyCode::Char(' ') | KeyCode::Char('n') | KeyCode::Left => self.turn_chapter(true),
+                KeyCode::Char('p') | KeyCode::Right => self.turn_chapter(false),
+                KeyCode::Enter | KeyCode::Char('r') => self.load_pages(0),
+                _ => {}
+            }
+            return;
+        }
         let zoom = self.zoom;
         let two_pages = self.two_pages;
         let Some(r) = self.reader.as_mut() else {
@@ -571,6 +645,14 @@ impl App {
             self.sync_reader();
             return;
         }
+        self.turn_chapter(forward);
+    }
+
+    fn turn_chapter(&mut self, forward: bool) {
+        let images = self.posters.draws_images();
+        let Some(r) = self.reader.as_mut() else {
+            return;
+        };
         let next = if forward {
             Some(r.chapter + 1).filter(|c| *c < r.list.chapters.len())
         } else {
@@ -584,9 +666,11 @@ impl App {
             });
             return;
         };
+        self.backend.player_mut().kill_now();
         r.chapter = next;
         // clamped to the real last page once the page list arrives
-        r.page = if forward { 0 } else { usize::MAX };
+        // mpv opens a chapter at its start; the built-in reader backs into its end
+        r.page = if forward || !images { 0 } else { usize::MAX };
         r.until = None;
         r.top = 0;
         if let Some(m) = self.manga.as_mut() {
@@ -596,6 +680,7 @@ impl App {
     }
 
     fn leave_reader(&mut self) {
+        self.backend.player_mut().kill_now();
         if let Some(r) = self.reader.as_mut() {
             r.seq += 1; // drop whatever is still loading
             r.image = None;

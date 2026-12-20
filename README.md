@@ -249,7 +249,7 @@ Press <kbd>Tab</kbd> on the browse screen to switch between anime and manga. A s
 
 On a screen at least 100 columns wide the reader shows two pages side by side, right page first, with the cover and printed spreads on their own.
 
-Pages need a terminal that draws images (Sixel, Kitty or iTerm2). On Windows, use **Windows Terminal**.
+The built-in reader needs a terminal that draws images (Sixel, Kitty or iTerm2). On Windows, use **Windows Terminal**. In a terminal without images, such as macOS Terminal, chapters open in an mpv window instead: <kbd>←</kbd> next page, <kbd>→</kbd> back, <kbd>↑</kbd><kbd>↓</kbd> scroll, <kbd>+</kbd><kbd>-</kbd> zoom, and in tuinime <kbd>←</kbd><kbd>→</kbd> change chapter. This needs a desktop session, so it doesn't work over SSH.
 
 | key | does |
 |---|---|

@@ -178,16 +178,46 @@ async fn search_results_tag_shows_that_have_a_manga() {
     assert!(!screen.contains("Plain  manga"));
 }
 
-#[tokio::test]
-async fn a_terminal_without_images_is_told_so_instead_of_drawing_blocks() {
+/// A reader in a terminal without images, with `program` standing in for mpv.
+async fn reading_in_mpv(program: &str) -> App {
     let mut app = app();
-    app.open_manga_with(anime("m"), Some(list(&["1"], 1)));
-    press(&mut app, KeyCode::Enter).await;
-    let screen = draw(&app, 100, 30);
-    assert!(screen.contains("this terminal can't show images"));
-    assert!(screen.contains("Windows Terminal"));
+    app.backend.player_mut().set_program(program);
+    reading(&mut app, &["1", "2"], 1, 3).await;
+    app
+}
+
+async fn files_arrive(app: &mut App) {
+    let seq = reader(app).seq;
+    app.on_background(BgEvent::PageFiles {
+        seq,
+        result: Ok(vec!["1.page".into(), "2.page".into()]),
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_terminal_without_images_reads_in_mpv() {
+    let stand_in = if cfg!(windows) { "cmd" } else { "true" };
+    let mut app = reading_in_mpv(stand_in).await;
+    assert!(draw(&app, 100, 30).contains("opening in mpv"));
+    files_arrive(&mut app).await;
+    assert!(draw(&app, 100, 30).contains("reading in mpv"));
+    assert_eq!(app.reading["m"].chapter, "1");
+
+    press(&mut app, KeyCode::Left).await;
+    assert_eq!(reader(&app).chapter, 1);
+    press(&mut app, KeyCode::Right).await;
+    assert_eq!(reader(&app).chapter, 0);
     press(&mut app, KeyCode::Esc).await;
     assert_eq!(app.view, AppView::Manga);
+}
+
+#[tokio::test]
+async fn a_missing_mpv_is_reported() {
+    let mut app = reading_in_mpv("tuinime-no-such-program").await;
+    files_arrive(&mut app).await;
+    let screen = draw(&app, 100, 30);
+    assert!(screen.contains("failed to spawn mpv"), "{screen}");
 }
 
 #[tokio::test]
