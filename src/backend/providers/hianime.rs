@@ -230,6 +230,7 @@ fn parse_search(page: &str, limit: usize) -> Vec<Anime> {
                 status: None,
                 genres: vec![],
                 alt_titles: romaji.map(|j| vec![j.to_string()]).unwrap_or_default(),
+                has_manga: false,
             })
         })
         .take(limit)

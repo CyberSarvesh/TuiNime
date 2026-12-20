@@ -1,8 +1,13 @@
+mod manga;
+pub use manga::{Chapters, MangaLine, MangaState, PageImage, ReaderState};
+
+use std::collections::HashMap;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::backend::{Anime, Exit, MiruBackend};
-use crate::frontend::persist::{self, Saved};
+use crate::frontend::persist::{self, Bookmark, Saved};
 use crate::frontend::services::{self, BgEvent};
 use crate::frontend::theme::Theme;
 use crate::frontend::ui::carousel::CarouselState;
@@ -49,6 +54,23 @@ pub struct App {
     pub hits: Hits,
     /// Show whose streams are being looked up, so repeated `p` presses don't stack requests.
     resolving: Option<String>,
+    /// Browsing manga rather than anime.
+    pub manga_mode: bool,
+    /// The other mode's rows and row cursor.
+    shelved: Vec<CarouselState>,
+    shelved_row: usize,
+    /// The manga open on the manga page.
+    pub manga: Option<MangaState>,
+    pub reader: Option<ReaderState>,
+    /// Highlighted entry while choosing between a show's several manga.
+    pub manga_pick: Option<usize>,
+    /// Where reading stopped, by manga id.
+    pub reading: HashMap<String, Bookmark>,
+    /// Reader page width in cells.
+    zoom: u16,
+    /// Bumped when the picture on screen changes, so leftover pixels get cleared.
+    pub generation: u64,
+    manga_return: AppView,
     /// Screen to return to when leaving details (browse or search).
     detail_return: AppView,
     /// Where settings and history are saved; `None` (as in tests) means don't save.
@@ -67,6 +89,11 @@ impl App {
         ];
         carousels[ROW_TRENDING].loading = true;
         carousels[ROW_SEASON].loading = true;
+        let shelved = vec![
+            CarouselState::new("Continue Reading", vec![]),
+            CarouselState::new("Trending Manga", vec![]),
+            CarouselState::new("Popular Manga", vec![]),
+        ];
         let (bg_tx, bg_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
             running: true,
@@ -88,6 +115,16 @@ impl App {
             show_help: false,
             hits: Hits::default(),
             resolving: None,
+            manga_mode: false,
+            shelved,
+            shelved_row: ROW_TRENDING,
+            manga: None,
+            reader: None,
+            manga_pick: None,
+            reading: HashMap::new(),
+            zoom: Self::default_zoom(),
+            generation: 0,
+            manga_return: AppView::Browse,
             detail_return: AppView::Browse,
             state_path: None,
             bg_tx,
@@ -105,21 +142,31 @@ impl App {
         if let Some(row) = self.carousels.get_mut(ROW_CONTINUE) {
             row.set_items(saved.continue_watching);
         }
+        self.shelved[ROW_CONTINUE].set_items(saved.continue_reading);
+        self.reading = saved.reading;
+        if saved.manga_mode {
+            std::mem::swap(&mut self.carousels, &mut self.shelved);
+            self.manga_mode = true;
+        }
         self.state_path = Some(path);
     }
 
     /// Save settings/history (best effort — a failure is logged, never shown as a crash).
     fn save_state(&self) {
         let Some(path) = &self.state_path else { return };
+        let (anime_rows, manga_rows) = if self.manga_mode {
+            (&self.shelved, &self.carousels)
+        } else {
+            (&self.carousels, &self.shelved)
+        };
         let saved = Saved {
+            manga_mode: self.manga_mode,
+            continue_reading: manga_rows[ROW_CONTINUE].items.clone(),
+            reading: self.reading.clone(),
             theme: self.theme.kind,
             dub: self.dub,
             recent_searches: self.recent_searches.clone(),
-            continue_watching: self
-                .carousels
-                .get(ROW_CONTINUE)
-                .map(|r| r.items.clone())
-                .unwrap_or_default(),
+            continue_watching: anime_rows[ROW_CONTINUE].items.clone(),
         };
         if let Err(e) = persist::save(path, &saved) {
             tracing::warn!("couldn't save state: {e:#}");
@@ -142,6 +189,9 @@ impl App {
         self.status = Status::busy("loading trending…");
         services::spawn_trending(self.backend.catalog(), self.bg_tx.clone());
         services::spawn_seasonal(self.backend.catalog(), self.bg_tx.clone());
+        if self.manga_mode {
+            self.load_manga_rows();
+        }
     }
 
     /// Wait for the next background result. Never returns `None` while `App` holds a sender.
@@ -151,8 +201,13 @@ impl App {
 
     pub async fn on_background(&mut self, ev: BgEvent) {
         match ev {
+            BgEvent::MangaList { row, result } => self.on_manga_list(row, result),
+            BgEvent::Related { anime_id, result } => self.on_related(anime_id, result),
+            BgEvent::Chapters { manga_id, result } => self.on_chapters(manga_id, result),
+            BgEvent::ChapterPages { seq, result } => self.on_pages(seq, result),
+            BgEvent::PageImage { seq, result } => self.on_page(seq, result),
             BgEvent::Trending(list) => {
-                if let Some(row) = self.carousels.get_mut(ROW_TRENDING) {
+                if let Some(row) = self.rows_of(false).get_mut(ROW_TRENDING) {
                     row.set_items(list);
                 }
                 self.ensure_active_visible();
@@ -160,7 +215,7 @@ impl App {
                 self.status = Status::info("ready");
             }
             BgEvent::Seasonal { label, result } => {
-                if let Some(row) = self.carousels.get_mut(ROW_SEASON) {
+                if let Some(row) = self.rows_of(false).get_mut(ROW_SEASON) {
                     match result {
                         Ok(list) => {
                             row.title = format!("Popular This Season ({label})");
@@ -274,7 +329,7 @@ impl App {
     }
 
     fn add_continue_watching(&mut self, anime: Anime) {
-        if let Some(row) = self.carousels.get_mut(ROW_CONTINUE) {
+        if let Some(row) = self.rows_of(false).get_mut(ROW_CONTINUE) {
             let mut items = std::mem::take(&mut row.items);
             items.retain(|a| a.id != anime.id);
             items.insert(0, anime);
@@ -302,6 +357,10 @@ impl App {
             }
             return;
         }
+        if self.manga_pick.is_some() {
+            self.on_key_pick(key);
+            return;
+        }
         // `?` is a letter on the search screen, so F1 opens help there
         let help_key = key.code == KeyCode::F(1)
             || (key.code == KeyCode::Char('?') && self.view != AppView::Search);
@@ -314,6 +373,8 @@ impl App {
             AppView::Detail => self.on_key_detail(key).await,
             AppView::Search => self.on_key_search(key),
             AppView::Player => self.on_key_player(key).await,
+            AppView::Manga => self.on_key_manga(key),
+            AppView::Reader => self.on_key_reader(key),
         }
     }
 
@@ -324,13 +385,19 @@ impl App {
                 self.running = false;
             }
             KeyCode::Char('/') => self.view = AppView::Search,
+            KeyCode::Tab | KeyCode::BackTab => self.toggle_mode(),
             KeyCode::Up | KeyCode::Char('k') => self.move_row(false),
             KeyCode::Down | KeyCode::Char('j') => self.move_row(true),
             KeyCode::Left | KeyCode::Char('h') => self.scroll(false),
             KeyCode::Right | KeyCode::Char('l') => self.scroll(true),
             KeyCode::Enter => {
                 if let Some(anime) = self.selected().cloned() {
-                    self.open_detail(anime);
+                    self.open_selected(anime);
+                }
+            }
+            KeyCode::Char('p') if self.manga_mode => {
+                if let Some(manga) = self.selected().cloned() {
+                    self.open_manga(manga);
                 }
             }
             KeyCode::Char('p') => self.play_selected(),
@@ -374,8 +441,18 @@ impl App {
             KeyCode::Char('r') if matches!(d.episodes, Episodes::Failed(_)) => {
                 self.reload_episodes()
             }
+            KeyCode::Char('m') => self.press_m(),
             KeyCode::Enter | KeyCode::Char('p') => self.play_detail_episode(),
             _ => {}
+        }
+    }
+
+    /// Open whatever the current mode lists: a show, or a manga.
+    fn open_selected(&mut self, item: Anime) {
+        if self.manga_mode {
+            self.open_manga(item);
+        } else {
+            self.open_detail(item);
         }
     }
 
@@ -389,7 +466,9 @@ impl App {
             self.detail_return = self.view;
         }
         self.view = AppView::Detail;
+        self.manga_pick = None;
         self.reload_episodes();
+        self.check_manga();
     }
 
     fn reload_episodes(&mut self) {
@@ -477,7 +556,7 @@ impl App {
                 };
                 remember_search(&mut self.recent_searches, &self.search.query);
                 self.save_state();
-                self.open_detail(anime);
+                self.open_selected(anime);
             }
             SearchResults::Idle if self.search.query.trim().is_empty() => {
                 if let Some(q) = self.recent_searches.get(self.search.selected).cloned() {
@@ -506,6 +585,7 @@ impl App {
             self.bg_tx.clone(),
             self.search.seq,
             q,
+            self.manga_mode,
         );
     }
 
@@ -520,7 +600,7 @@ impl App {
 
     pub async fn on_mouse(&mut self, event: MouseEvent) {
         use crossterm::event::{MouseButton, MouseEventKind};
-        if self.show_help || self.view == AppView::Player {
+        if self.show_help || self.manga_pick.is_some() || self.view == AppView::Player {
             return;
         }
         match event.kind {
@@ -547,6 +627,8 @@ impl App {
                         }
                     }
                     AppView::Player => {}
+                    AppView::Manga => self.scroll_chapters(down),
+                    AppView::Reader => self.scroll_page(down),
                 }
             }
             _ => {}
@@ -561,7 +643,7 @@ impl App {
                     && self.carousels.get(row).is_some_and(|c| c.selected == index);
                 if already {
                     if let Some(anime) = self.selected().cloned() {
-                        self.open_detail(anime);
+                        self.open_selected(anime);
                     }
                 } else if let Some(c) = self.carousels.get_mut(row) {
                     c.selected = index.min(c.items.len().saturating_sub(1));
@@ -576,6 +658,7 @@ impl App {
                     self.search.selected = i;
                 }
             }
+            HitTarget::Chapter(i) => self.click_chapter(i),
             HitTarget::Episode(i) => {
                 let Some(d) = self.detail.as_mut() else {
                     return;
@@ -591,6 +674,7 @@ impl App {
 
     pub async fn on_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
+        self.sync_reader();
         // live search: fire once typing has paused, if the text actually changed
         if self
             .search

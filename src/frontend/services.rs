@@ -3,9 +3,13 @@
 //! Every network call runs on its own task and reports back through one channel, so the
 //! render loop never waits on the network (it keeps drawing "searching…" etc. meanwhile).
 
+use ratatui::layout::Size;
+use ratatui_image::{picker::Picker, sliced::SlicedProtocol, FilterType, Resize};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::backend::manga::{Chapter, ChapterList, PageRef, Pages};
 use crate::backend::{Anime, Catalog, Episode, EpisodeList, Streams};
+use crate::frontend::app::PageImage;
 
 /// Results delivered from background tasks to `App::on_background`.
 pub enum BgEvent {
@@ -30,6 +34,28 @@ pub enum BgEvent {
         episode: Option<String>,
         result: Result<Streams, String>,
     },
+    /// One of the manga browse rows.
+    MangaList {
+        row: usize,
+        result: Result<Vec<Anime>, String>,
+    },
+    /// The manga related to a show.
+    Related {
+        anime_id: String,
+        result: Result<Vec<Anime>, String>,
+    },
+    Chapters {
+        manga_id: String,
+        result: Result<ChapterList, String>,
+    },
+    ChapterPages {
+        seq: u64,
+        result: Result<Pages, String>,
+    },
+    PageImage {
+        seq: u64,
+        result: Result<PageImage, String>,
+    },
 }
 
 pub fn spawn_trending(catalog: Catalog, tx: UnboundedSender<BgEvent>) {
@@ -51,12 +77,20 @@ pub fn spawn_seasonal(catalog: Catalog, tx: UnboundedSender<BgEvent>) {
     });
 }
 
-pub fn spawn_search(catalog: Catalog, tx: UnboundedSender<BgEvent>, seq: u64, query: String) {
+pub fn spawn_search(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    seq: u64,
+    query: String,
+    manga: bool,
+) {
     tokio::spawn(async move {
-        let result = catalog
-            .search(&query, 20)
-            .await
-            .map_err(|e| format!("{e:#}"));
+        let result = if manga {
+            catalog.manga_search(&query, 20).await
+        } else {
+            catalog.search(&query, 20).await
+        }
+        .map_err(|e| format!("{e:#}"));
         let _ = tx.send(BgEvent::Search { seq, query, result });
     });
 }
@@ -104,6 +138,111 @@ pub fn spawn_play_episode(
             result,
         });
     });
+}
+
+pub fn spawn_manga_list(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    row: usize,
+    sort: &'static str,
+) {
+    tokio::spawn(async move {
+        let result = catalog
+            .manga_list(sort, 20)
+            .await
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(BgEvent::MangaList { row, result });
+    });
+}
+
+pub fn spawn_related(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime_id: String) {
+    tokio::spawn(async move {
+        let result = catalog
+            .related_manga(&anime_id)
+            .await
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(BgEvent::Related { anime_id, result });
+    });
+}
+
+pub fn spawn_chapters(catalog: Catalog, tx: UnboundedSender<BgEvent>, manga: Anime) {
+    tokio::spawn(async move {
+        let result = catalog
+            .manga_chapters(&manga)
+            .await
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(BgEvent::Chapters {
+            manga_id: manga.id,
+            result,
+        });
+    });
+}
+
+pub fn spawn_pages(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    seq: u64,
+    chapter: Chapter,
+    from: usize,
+) {
+    tokio::spawn(async move {
+        let result = catalog
+            .manga_pages(&chapter, from)
+            .await
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(BgEvent::ChapterPages { seq, result });
+    });
+}
+
+/// Fetch, decode and encode page `key.0` at `key.1` cells wide, all off the render thread.
+pub fn spawn_page(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    seq: u64,
+    picker: Picker,
+    page: PageRef,
+    key: (usize, u16),
+) {
+    tokio::spawn(async move {
+        let result = match catalog.page_bytes(&page).await {
+            Ok(bytes) => tokio::task::spawn_blocking(move || encode_page(&picker, &bytes, key))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string())),
+            Err(e) => Err(format!("{e:#}")),
+        };
+        let _ = tx.send(BgEvent::PageImage { seq, result });
+    });
+}
+
+pub fn spawn_prefetch_page(catalog: Catalog, page: PageRef) {
+    tokio::spawn(async move {
+        if let Err(e) = catalog.page_bytes(&page).await {
+            tracing::debug!("page prefetch failed: {e:#}");
+        }
+    });
+}
+
+/// Scale the page to `key.1` cells wide, keeping its shape.
+fn encode_page(picker: &Picker, bytes: &[u8], key: (usize, u16)) -> Result<PageImage, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("bad image: {e}"))?;
+    let font = picker.font_size();
+    let cols = key.1;
+    let pixels_high = u64::from(cols) * u64::from(font.width) * u64::from(img.height())
+        / u64::from(img.width().max(1));
+    let rows = (pixels_high / u64::from(font.height.max(1))).clamp(1, 2000) as u16;
+    let protocol = SlicedProtocol::new_with_resize(
+        picker,
+        img,
+        Size::new(cols, rows),
+        Resize::Scale(Some(FilterType::Lanczos3)),
+    )
+    .map_err(|e| e.to_string())?;
+    let rows = protocol.size().height;
+    Ok(PageImage {
+        protocol,
+        rows,
+        key,
+    })
 }
 
 /// AniList season for the current UTC date.

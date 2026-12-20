@@ -1,6 +1,9 @@
 //! Settings and history kept between runs, in `<config dir>/tuinime/state.json`.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -19,6 +22,18 @@ pub struct Saved {
     pub dub: bool,
     pub recent_searches: Vec<String>,
     pub continue_watching: Vec<Anime>,
+    /// Browsing manga rather than anime.
+    pub manga_mode: bool,
+    pub continue_reading: Vec<Anime>,
+    /// Where reading stopped, by manga id.
+    pub reading: HashMap<String, Bookmark>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bookmark {
+    pub chapter: String,
+    pub page: usize,
 }
 
 /// `<config dir>/tuinime/state.json` (e.g. `%APPDATA%\tuinime\state.json` on Windows).
@@ -68,6 +83,16 @@ mod tests {
             dub: true,
             recent_searches: vec!["frieren".into()],
             continue_watching: vec![anime("Frieren")],
+            manga_mode: true,
+            continue_reading: vec![anime("Frieren manga")],
+            reading: [(
+                "1".to_string(),
+                Bookmark {
+                    chapter: "10.5".into(),
+                    page: 3,
+                },
+            )]
+            .into(),
         };
         save(&path, &saved).unwrap();
         assert_eq!(load(&path), saved);

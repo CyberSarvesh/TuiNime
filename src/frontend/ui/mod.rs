@@ -49,13 +49,16 @@ pub fn render(f: &mut Frame, app: &App) {
     match base {
         AppView::Detail => screens::detail::render(f, app, body, t),
         AppView::Search => screens::search::render(f, app, body, t),
+        AppView::Manga => screens::manga::render(f, app, body, t),
+        AppView::Reader => screens::reader::render(f, app, body, t),
         _ => screens::browse::render(f, app, body, t),
     }
     if app.view == AppView::Player {
         screens::player::render(f, app, body, t);
     }
     if app.show_help {
-        screens::help::render(f, body, t);
+        let manga = app.manga_mode || matches!(app.view, AppView::Manga | AppView::Reader);
+        screens::help::render(f, body, t, manga);
     }
     render_footer(f, app, footer, t);
 }
@@ -87,16 +90,22 @@ fn view_name(v: AppView) -> &'static str {
         AppView::Detail => "details",
         AppView::Search => "search",
         AppView::Player => "now playing",
+        AppView::Manga => "manga",
+        AppView::Reader => "reading",
     }
 }
 
 /// Key hints for the footer, per screen.
 pub fn hints(v: AppView) -> &'static str {
     match v {
-        AppView::Browse => "←→ move  ↑↓ rows  ⏎ details  p play  / search  ? help  q quit",
+        AppView::Browse => {
+            "←→ move  ↑↓ rows  ⏎ details  p play  tab manga  / search  ? help  q quit"
+        }
         AppView::Detail => "←↑↓→ episode  ⏎ play  s sub/dub  [ ] scroll text  ? help  esc back",
         AppView::Search => "type to search  ↑↓ pick  ⏎ open  esc clear/back  F1 help",
         AppView::Player => "esc stop  ? help",
+        AppView::Manga => "←↑↓→ chapter  ⏎ read  [ ] scroll text  ? help  esc back",
+        AppView::Reader => "j k scroll  space/← next  → back  + - zoom  ? help  esc close",
     }
 }
 
@@ -121,6 +130,8 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     ]);
     let hint = if app.show_help {
         "esc close"
+    } else if app.view == AppView::Browse && app.manga_mode {
+        "←→ move  ↑↓ rows  ⏎ open  tab anime  / search  ? help  q quit"
     } else {
         hints(app.view)
     };
@@ -151,7 +162,7 @@ pub(crate) mod testkit {
 
     pub fn app() -> App {
         App::new(PosterRenderer::new(
-            ratatui_image::picker::Picker::from_fontsize((8, 16)),
+            ratatui_image::picker::Picker::halfblocks(),
         ))
     }
 
@@ -168,6 +179,7 @@ pub(crate) mod testkit {
             status: None,
             genres: vec![],
             alt_titles: vec![],
+            has_manga: false,
         }
     }
 
