@@ -233,6 +233,7 @@ mod live {
                 "Sousou no Frieren",
             ),
             ("105778", "Chainsaw Man", "Chainsaw Man"),
+            ("86123", "Black Clover", "Black Clover"),
         ] {
             let manga = Anime {
                 id: id.into(),
@@ -263,6 +264,17 @@ mod live {
                 );
             }
             let list = lib.chapters(&manga).await.unwrap();
+            let extras: Vec<String> = list
+                .chapters
+                .iter()
+                .filter(|c| matches!(c.key.number, crate::backend::manga::Number::Extra(_)))
+                .map(|c| c.label())
+                .collect();
+            println!(
+                "{title} unnumbered: {} {:?}",
+                extras.len(),
+                &extras[..extras.len().min(8)]
+            );
             println!(
                 "{title} merged: {} chapters, failed {:?}",
                 list.chapters.len(),
