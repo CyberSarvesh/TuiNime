@@ -8,7 +8,9 @@ use ratatui::{
     Frame,
 };
 
-use crate::frontend::app::App;
+use crate::backend::Anime;
+use crate::frontend::app::{App, Chapters, MangaLine};
+use crate::frontend::layout;
 use crate::frontend::state::{add_hit, spinner_frame, DetailState, Episodes, HitTarget, Hits};
 use crate::frontend::theme::Theme;
 use crate::frontend::ui::hero::{poster_width_for, render_cover_placeholder};
@@ -53,6 +55,9 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         ..area
     };
     render_info(f, d, right, app, t);
+    if let (Some(at), MangaLine::Known { manga, .. }) = (app.manga_pick, &d.manga) {
+        render_pick(f, manga, at, area, t);
+    }
 }
 
 fn render_info(f: &mut Frame, d: &DetailState, area: Rect, app: &App, t: Theme) {
@@ -81,6 +86,9 @@ fn render_info(f: &mut Frame, d: &DetailState, area: Rect, app: &App, t: Theme) 
                 .fg(t.text_muted)
                 .add_modifier(Modifier::ITALIC),
         )));
+    }
+    if let Some(line) = manga_line(&d.manga, app.tick, t) {
+        head.push(line);
     }
     let head_h = (head.len() as u16).min(area.height);
     f.render_widget(
@@ -116,6 +124,67 @@ fn render_info(f: &mut Frame, d: &DetailState, area: Rect, app: &App, t: Theme) 
         ..rest
     };
     render_episodes(f, d, eps_area, app.dub, app.tick, &app.hits, t);
+}
+
+/// What to say about the show's manga; nothing when it has none.
+fn manga_line(manga: &MangaLine, tick: u64, t: Theme) -> Option<Line<'static>> {
+    let checking = || format!("{} checking…", spinner_frame(tick));
+    let text = match manga {
+        MangaLine::Absent => return None,
+        MangaLine::Checking => checking(),
+        MangaLine::Unreachable => "couldn't check · press m to retry".to_string(),
+        MangaLine::Known { manga, first } => {
+            let several = if manga.len() > 1 {
+                format!(" ({} manga)", manga.len())
+            } else {
+                String::new()
+            };
+            match first {
+                Chapters::Loading => checking(),
+                Chapters::Loaded(list) if !list.chapters.is_empty() => {
+                    format!("{} chapters · press m{several}", list.chapters.len())
+                }
+                _ if manga.len() > 1 => format!("{} related · press m", manga.len()),
+                Chapters::Loaded(_) => "no English chapters found".to_string(),
+                Chapters::Failed(_) => "couldn't check · press m to retry".to_string(),
+            }
+        }
+    };
+    Some(Line::from(vec![
+        Span::styled("Manga: ", Style::default().fg(t.accent_green)),
+        Span::styled(text, Style::default().fg(t.text_dim)),
+    ]))
+}
+
+/// The list to choose from when a show has several manga.
+fn render_pick(f: &mut Frame, manga: &[Anime], at: usize, area: Rect, t: Theme) {
+    let height = (manga.len() as u16 + 2).min(area.height);
+    let inner = layout::popup(
+        f,
+        layout::centered(area, 60, height),
+        t,
+        "which manga?",
+        t.border_focus,
+    );
+    let first = at.saturating_sub((inner.height as usize).saturating_sub(1));
+    let lines: Vec<Line> = manga
+        .iter()
+        .enumerate()
+        .skip(first)
+        .map(|(i, m)| {
+            let style = if i == at {
+                Style::default()
+                    .fg(t.bg)
+                    .bg(t.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(t.text)
+            };
+            let year = m.year.map(|y| format!("  ({y})")).unwrap_or_default();
+            Line::from(Span::styled(format!(" {}{year} ", m.title), style))
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 fn desc_text(d: &DetailState) -> &str {

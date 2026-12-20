@@ -131,7 +131,13 @@ where
     loop {
         // Sixel images are pixels on the terminal, not cells, so ratatui's diffing can't erase
         // them; wipe the screen whenever the screen or help popup changes so none are left behind.
-        let screen = (app.view, app.show_help);
+        let screen = (
+            app.view,
+            app.show_help,
+            app.manga_mode,
+            app.manga_pick.is_some(),
+            app.generation,
+        );
         if last_screen != Some(screen) {
             terminal.clear()?;
             last_screen = Some(screen);

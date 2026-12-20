@@ -21,6 +21,7 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("enter", "open details"),
             ("p", "play episode 1"),
             ("/", "search"),
+            ("tab", "switch anime ↔ manga"),
             ("t", "next theme"),
             ("q", "quit"),
         ],
@@ -34,6 +35,7 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("s", "switch sub ↔ dub"),
             ("[ ]", "scroll the description"),
             ("r", "retry loading episodes"),
+            ("m", "open the show's manga"),
             ("esc", "back"),
         ],
     ),
@@ -58,15 +60,34 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-pub fn render(f: &mut Frame, area: Rect, t: Theme) {
-    let key_w = SECTIONS
+/// Shown instead of the "details" page while reading manga.
+const MANGA: (&str, &[(&str, &str)]) = (
+    "manga",
+    &[
+        ("arrows / hjkl", "pick a chapter"),
+        ("enter", "read it"),
+        ("j k / wheel", "scroll the page"),
+        ("space n ←", "next page"),
+        ("p →", "previous page"),
+        ("+ -", "zoom"),
+        ("r", "retry"),
+        ("esc", "back"),
+    ],
+);
+
+pub fn render(f: &mut Frame, area: Rect, t: Theme, manga: bool) {
+    let sections: Vec<_> = SECTIONS
+        .iter()
+        .map(|s| if manga && s.0 == "details" { &MANGA } else { s })
+        .collect();
+    let key_w = sections
         .iter()
         .flat_map(|(_, keys)| keys.iter())
         .map(|(k, _)| k.chars().count())
         .max()
         .unwrap_or(8);
     let mut lines = Vec::new();
-    for (i, (section, keys)) in SECTIONS.iter().enumerate() {
+    for (i, (section, keys)) in sections.iter().copied().enumerate() {
         if i > 0 {
             lines.push(Line::from(""));
         }

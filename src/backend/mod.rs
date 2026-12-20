@@ -5,6 +5,7 @@ pub mod player;
 pub mod providers;
 
 pub use cache::ImageCache;
+use manga::{Chapter, ChapterList, MangaLibrary, PageRef, PageStore, Pages};
 pub use player::{Exit, MpvPlayer};
 pub use providers::aggregator::{EpisodeList, ProviderAggregator, Streams};
 pub use providers::allanime::AllAnimeProvider;
@@ -30,6 +31,9 @@ pub struct MiruBackend {
 pub struct Catalog {
     cache: ImageCache,
     aggregator: Arc<ProviderAggregator<AniListClient>>,
+    anilist: AniListClient,
+    manga: MangaLibrary,
+    pages: PageStore,
 }
 
 impl MiruBackend {
@@ -49,6 +53,9 @@ impl MiruBackend {
         let catalog = Catalog {
             cache: cache.clone(),
             aggregator: Arc::new(aggregator),
+            anilist: AniListClient::new(),
+            manga: MangaLibrary::new(),
+            pages: PageStore::new(),
         };
         Self {
             cache,
@@ -115,6 +122,37 @@ impl Catalog {
         self.aggregator
             .streams_with_fallback(anime, provider, episode)
             .await
+    }
+
+    // --- manga ---
+    pub async fn manga_list(&self, sort: &str, limit: u8) -> Result<Vec<Anime>> {
+        let list = self.anilist.manga_list(sort, limit).await?;
+        self.warm(&list);
+        Ok(list)
+    }
+
+    pub async fn manga_search(&self, q: &str, limit: u8) -> Result<Vec<Anime>> {
+        let list = self.anilist.manga_search(q, limit).await?;
+        self.warm(&list);
+        Ok(list)
+    }
+
+    pub async fn related_manga(&self, anime_id: &str) -> Result<Vec<Anime>> {
+        let list = self.anilist.related_manga(anime_id).await?;
+        self.warm(&list);
+        Ok(list)
+    }
+
+    pub async fn manga_chapters(&self, manga: &Anime) -> Result<ChapterList> {
+        self.manga.chapters(manga).await
+    }
+
+    pub async fn manga_pages(&self, chapter: &Chapter, from: usize) -> Result<Pages> {
+        self.manga.pages(chapter, from).await
+    }
+
+    pub async fn page_bytes(&self, page: &PageRef) -> Result<bytes::Bytes> {
+        self.pages.fetch(page).await
     }
 
     /// Subtitled (`false`) or dubbed (`true`) listings from now on.

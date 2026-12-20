@@ -4,5 +4,7 @@
 pub mod browse;
 pub mod detail;
 pub mod help;
+pub mod manga;
 pub mod player;
+pub mod reader;
 pub mod search;

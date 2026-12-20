@@ -3,6 +3,7 @@
 use std::cell::Cell;
 
 use crate::backend::{Anime, EpisodeList};
+use crate::frontend::app::MangaLine;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppView {
@@ -11,6 +12,8 @@ pub enum AppView {
     Detail,
     Search,
     Player,
+    Manga,
+    Reader,
 }
 
 /// Something on screen that a mouse click can select.
@@ -22,6 +25,8 @@ pub enum HitTarget {
     SearchResult(usize),
     /// Episode `n` in the details grid.
     Episode(usize),
+    /// Chapter `n` on the manga page.
+    Chapter(usize),
 }
 
 /// Clickable areas from the last frame; rebuilt on every draw.
@@ -88,7 +93,6 @@ pub enum Episodes {
 }
 
 /// Everything the details screen shows and remembers.
-#[derive(Debug)]
 pub struct DetailState {
     pub anime: Anime,
     pub episodes: Episodes,
@@ -100,6 +104,8 @@ pub struct DetailState {
     pub desc_max: Cell<u16>,
     /// Episodes per row in the grid; written by the renderer, read by up/down.
     pub grid_cols: Cell<usize>,
+    /// The line about this show's manga.
+    pub manga: MangaLine,
 }
 
 impl DetailState {
@@ -111,6 +117,7 @@ impl DetailState {
             desc_scroll: 0,
             desc_max: Cell::new(0),
             grid_cols: Cell::new(1),
+            manga: MangaLine::default(),
         }
     }
 

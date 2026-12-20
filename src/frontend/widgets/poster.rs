@@ -47,6 +47,15 @@ impl PosterRenderer {
         }
     }
 
+    pub fn picker(&self) -> Picker {
+        self.picker.clone()
+    }
+
+    /// Whether the terminal shows real images; half-block art is too coarse to read.
+    pub fn draws_images(&self) -> bool {
+        self.picker.protocol_type() != ProtocolType::Halfblocks
+    }
+
     /// Draw the poster for `url` into `area` if it is already on disk.
     /// Returns `false` (draw a placeholder instead) when it isn't downloaded yet.
     pub fn render(&self, f: &mut Frame, area: Rect, url: &str, cache: &ImageCache) -> bool {

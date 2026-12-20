@@ -46,7 +46,11 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         SearchResults::Loaded(r) if r.is_empty() => message(
             f,
             list,
-            format!("no shows match \"{}\"", app.search.sent),
+            format!(
+                "no {} match \"{}\"",
+                if app.manga_mode { "manga" } else { "shows" },
+                app.search.sent
+            ),
             t.text_muted,
         ),
         SearchResults::Loaded(r) => render_results(f, app, r, list, t),
@@ -56,7 +60,11 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
 fn render_input(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let block = Block::default()
         .title(Span::styled(
-            " ⌕ search ",
+            if app.manga_mode {
+                " ⌕ search manga "
+            } else {
+                " ⌕ search "
+            },
             Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
         ))
         .borders(Borders::ALL)
@@ -70,7 +78,11 @@ fn render_input(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         Line::from(vec![
             Span::styled("▌", Style::default().fg(t.accent)),
             Span::styled(
-                "type a show name…",
+                if app.manga_mode {
+                    "type a manga name…"
+                } else {
+                    "type a show name…"
+                },
                 Style::default()
                     .fg(t.text_muted)
                     .add_modifier(Modifier::ITALIC),
@@ -197,8 +209,12 @@ fn render_result(f: &mut Frame, app: &App, anime: &Anime, area: Rect, selected: 
     } else {
         Style::default().fg(t.text)
     };
+    let mut title = vec![Span::styled(anime.title.clone(), title_style)];
+    if anime.has_manga && !app.manga_mode {
+        title.push(Span::styled("  manga", Style::default().fg(t.accent_green)));
+    }
     let lines = vec![
-        Line::from(Span::styled(anime.title.clone(), title_style)),
+        Line::from(title),
         meta::meta_line(anime, t),
         meta::genre_line(anime, t),
     ];
