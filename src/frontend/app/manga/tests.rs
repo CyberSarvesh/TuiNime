@@ -389,11 +389,32 @@ fn a_page_beside_a_printed_spread_keeps_its_size() {
     let key = PageKey {
         page: 1,
         width: 90,
+        full: 200,
         pair: true,
     };
     let columns = crate::frontend::services::columns;
     assert_eq!(columns(key, 40, 30), 180);
     assert_eq!(columns(key, 20, 30), 90);
+}
+
+#[tokio::test]
+async fn a_printed_spread_is_full_size_however_it_is_reached() {
+    let columns = crate::frontend::services::columns;
+    let mut app = graphic_app();
+    reading(&mut app, &["1"], 1, 15).await;
+    draw(&app, 160, 40);
+    // turning back from page 12 lands on page 11 with nothing to pair it with
+    app.reader.as_mut().unwrap().page = 11;
+    press(&mut app, KeyCode::Right).await;
+    arrive(&mut app, 1).await;
+    let back = reader(&app).asked.unwrap();
+    assert_eq!((back.page, back.pair), (10, false));
+    assert_eq!(columns(back, 40, 30), 160);
+    // and in one-page mode
+    press(&mut app, KeyCode::Char('d')).await;
+    let one = reader(&app).asked.unwrap();
+    assert_eq!(columns(one, 40, 30), 160);
+    assert_eq!(columns(one, 20, 30), 90);
 }
 
 #[tokio::test]

@@ -250,10 +250,11 @@ pub(crate) fn spread(first: DynamicImage, second: Option<DynamicImage>) -> (Dyna
     (DynamicImage::ImageRgba8(both), 2)
 }
 
-/// A joined pair or a printed spread gets the room of two pages; a lone page keeps its own.
+/// A picture wider than tall (a joined pair or a printed spread) gets the room of two pages,
+/// as far as the screen allows; a single page keeps its own.
 pub(crate) fn columns(key: PageKey, width: u32, height: u32) -> u16 {
-    if key.pair && width > height {
-        key.width * 2
+    if width > height {
+        key.width.saturating_mul(2).min(key.full)
     } else {
         key.width
     }
