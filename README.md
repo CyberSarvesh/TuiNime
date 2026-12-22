@@ -253,13 +253,17 @@ The built-in reader needs a terminal that draws images (Sixel, Kitty or iTerm2).
 
 | key | does |
 |---|---|
+| <kbd>0</kbd>–<kbd>9</kbd> | go to that chapter number |
 | <kbd>Enter</kbd> | read the highlighted chapter |
 | <kbd>j</kbd> <kbd>k</kbd> / wheel | scroll the page |
 | <kbd>Space</kbd> / <kbd>n</kbd> / <kbd>←</kbd> | next page (manga reads right to left) |
 | <kbd>p</kbd> / <kbd>→</kbd> | previous page |
 | <kbd>+</kbd> <kbd>-</kbd> | zoom |
 | <kbd>d</kbd> | one page ↔ two side by side |
+| <kbd>i</kbd> | hide or show the line under the page |
 | <kbd>Esc</kbd> | back |
+
+In the chapter list, chapters you have read to the end are dimmed and `▸` marks where you stopped.
 
 Chapters are English and come from three sources, merged chapter by chapter:
 

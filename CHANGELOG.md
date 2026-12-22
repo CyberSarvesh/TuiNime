@@ -11,6 +11,8 @@ Planned as 0.2.0.
 - Manga mode: browse and search manga, switched with <kbd>Tab</kbd>.
 - A show's page says how many chapters of its manga can be read; <kbd>m</kbd> opens it.
 - A built-in reader with scrolling, zoom, two pages side by side and resume.
+- Pages fill the screen above a single line, which <kbd>i</kbd> hides.
+- The chapter list dims chapters you have read, marks where you stopped, and goes to a chapter number you type.
 - Terminals without image support open chapters in mpv.
 - Chapters from MangaDex, WeebCentral and MangaPill, merged chapter by chapter.
 - Install with Scoop on Windows.

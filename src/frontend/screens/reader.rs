@@ -1,4 +1,5 @@
-//! Reader — one manga page, centred, with a status line under it.
+//! Reader — manga pages, centred, with one line under them. The line's row stays free even when
+//! hidden: a Sixel picture touching the last row makes some terminals scroll.
 
 use ratatui::{
     layout::Rect,
@@ -25,6 +26,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     r.view.set((body.width, body.height));
     status_line(
         f,
+        app,
         r,
         Rect {
             y: area.y + body.height,
@@ -94,7 +96,15 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     }
 }
 
-fn status_line(f: &mut Frame, r: &ReaderState, area: Rect, t: Theme) {
+/// Keys shown at the end of the line, where the reader has the whole screen.
+const KEYS: &str = "space/← next  j k scroll  i hide this  ? help  esc close ";
+
+fn status_line(f: &mut Frame, app: &App, r: &ReaderState, area: Rect, t: Theme) {
+    let whole_screen = app.posters.draws_images();
+    let note = Some(app.status.text.as_str()).filter(|s| whole_screen && !s.is_empty());
+    if whole_screen && app.reader_line_hidden && note.is_none() {
+        return;
+    }
     let Some(chapter) = r.list.chapters.get(r.chapter) else {
         return;
     };
@@ -121,13 +131,22 @@ fn status_line(f: &mut Frame, r: &ReaderState, area: Rect, t: Theme) {
             text.push_str(&format!(" · {group}"));
         }
     }
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            text,
-            Style::default().fg(t.text_muted),
-        ))),
-        area,
-    );
+    let muted = Style::default().fg(t.text_muted);
+    let mut spans = vec![Span::styled(text, muted)];
+    if let Some(note) = note {
+        spans.insert(
+            0,
+            Span::styled(format!(" {note} ·"), Style::default().fg(t.accent)),
+        );
+    }
+    let line = Line::from(spans);
+    if whole_screen && area.width as usize >= line.width() + KEYS.chars().count() + 2 {
+        f.render_widget(
+            Paragraph::new(Span::styled(KEYS, muted)).right_aligned(),
+            area,
+        );
+    }
+    f.render_widget(Paragraph::new(line), area);
 }
 
 fn message(f: &mut Frame, area: Rect, lines: Vec<String>, t: Theme) {

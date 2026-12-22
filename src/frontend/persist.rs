@@ -1,7 +1,7 @@
 //! Settings and history kept between runs, in `<config dir>/tuinime/state.json`.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -27,6 +27,8 @@ pub struct Saved {
     pub continue_reading: Vec<Anime>,
     /// Where reading stopped, by manga id.
     pub reading: HashMap<String, Bookmark>,
+    /// Chapters read to the end, by manga id.
+    pub read: HashMap<String, BTreeSet<String>>,
     /// The reader was switched from two pages to one.
     pub single_page: bool,
 }
@@ -95,6 +97,7 @@ mod tests {
                 },
             )]
             .into(),
+            read: [("1".to_string(), ["9".to_string()].into())].into(),
             single_page: true,
         };
         save(&path, &saved).unwrap();
