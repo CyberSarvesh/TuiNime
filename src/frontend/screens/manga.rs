@@ -114,7 +114,18 @@ fn render_chapters(f: &mut Frame, app: &App, m: &MangaState, area: Rect, t: Them
         return;
     }
     let title = match &m.chapters {
-        Chapters::Loaded(list) => format!(" chapters · english · {} ", list.chapters.len()),
+        Chapters::Loaded(list) => {
+            let read = list
+                .chapters
+                .iter()
+                .filter(|c| app.is_read(&m.manga.id, &c.label()))
+                .count();
+            let read = match read {
+                0 => String::new(),
+                n => format!("· {n} read "),
+            };
+            format!(" chapters · english · {} {read}", list.chapters.len())
+        }
         _ => " chapters ".to_string(),
     };
     let block = Block::default()
@@ -173,6 +184,7 @@ fn render_chapters(f: &mut Frame, app: &App, m: &MangaState, area: Rect, t: Them
     // the last line describes the highlighted chapter
     let grid_h = inner.height.saturating_sub(1).max(1) as usize;
     let selected = m.selected.min(list.chapters.len() - 1);
+    let stopped = app.reading.get(&m.manga.id).map(|b| b.chapter.as_str());
     let first_row = (selected / cols).saturating_sub(grid_h - 1);
     for (i, chapter) in list
         .chapters
@@ -181,14 +193,24 @@ fn render_chapters(f: &mut Frame, app: &App, m: &MangaState, area: Rect, t: Them
         .skip(first_row * cols)
         .take(grid_h * cols)
     {
-        let label: String = chapter.label().chars().take(CELL_W as usize - 1).collect();
+        let name = chapter.label();
+        let here = stopped == Some(name.as_str());
+        let read = app.is_read(&m.manga.id, &name);
+        let label = if here { format!("▸ {name}") } else { name };
+        let label: String = label.chars().take(CELL_W as usize - 1).collect();
         let style = if i == selected {
             Style::default()
                 .fg(t.bg)
                 .bg(t.accent)
                 .add_modifier(Modifier::BOLD)
+        } else if here {
+            Style::default()
+                .fg(t.accent_green)
+                .add_modifier(Modifier::BOLD)
+        } else if read {
+            Style::default().fg(t.text_muted)
         } else {
-            Style::default().fg(t.text_dim)
+            Style::default().fg(t.text)
         };
         let cell = Rect {
             x: inner.x + (i % cols) as u16 * CELL_W,
@@ -217,7 +239,17 @@ fn render_chapters(f: &mut Frame, app: &App, m: &MangaState, area: Rect, t: Them
             .filter(|b| b.chapter == chapter.label())
             .map(|b| format!(" from page {}", b.page + 1))
             .unwrap_or_default();
+        let read = if app.is_read(&m.manga.id, &chapter.label()) {
+            "  ·  read"
+        } else {
+            ""
+        };
+        let jump = match m.typing() {
+            Some(typed) => format!("go to {typed}_  "),
+            None => String::new(),
+        };
         let line = Line::from(vec![
+            Span::styled(jump, Style::default().fg(t.accent)),
             Span::styled(
                 format!("▶ chapter {}", chapter.label()),
                 Style::default()
@@ -225,7 +257,7 @@ fn render_chapters(f: &mut Frame, app: &App, m: &MangaState, area: Rect, t: Them
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!("  ·  ⏎ to read{resume}  ·  {}", sources.join(", ")),
+                format!("{read}  ·  ⏎ to read{resume}  ·  {}", sources.join(", ")),
                 Style::default().fg(t.text_muted),
             ),
         ]);

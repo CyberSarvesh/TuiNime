@@ -1,12 +1,13 @@
 //! The manga side of `App`: mode switching, the manga page, the reader and the jump from a show.
 
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui_image::sliced::SlicedProtocol;
 
 use super::{short, App, AppView, ROW_CONTINUE, ROW_SEASON, ROW_TRENDING};
-use crate::backend::manga::{ChapterList, PageRef, Pages};
+use crate::backend::manga::{ChapterList, Number, PageRef, Pages};
 use crate::backend::{Anime, Exit};
 use crate::frontend::persist::{self, Bookmark};
 use crate::frontend::services;
@@ -23,6 +24,8 @@ const MIN_SPREAD: u16 = 100;
 const SCROLL_STEP: u16 = 4;
 /// Pages fetched ahead of the one being read.
 const AHEAD: usize = 2;
+/// How long after the last digit typing goes on with the same chapter number.
+const JUMP_PAUSE: Duration = Duration::from_secs(2);
 
 pub enum Chapters {
     Loading,
@@ -38,9 +41,46 @@ pub struct MangaState {
     pub desc_scroll: u16,
     pub desc_max: Cell<u16>,
     pub grid_cols: Cell<usize>,
+    /// The chapter number being typed, and when its last digit came.
+    jump: Option<(String, Instant)>,
 }
 
 impl MangaState {
+    /// The chapter number being typed, if any.
+    pub fn typing(&self) -> Option<&str> {
+        self.jump
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < JUMP_PAUSE)
+            .map(|(typed, _)| typed.as_str())
+    }
+
+    /// Set the typed number and select that chapter in the current season, else the next one
+    /// there is, else the last numbered one.
+    fn jump_to(&mut self, typed: String) {
+        let wanted = typed
+            .parse::<f64>()
+            .ok()
+            .map(|n| (n * 1000.0).round() as i64);
+        self.jump = Some((typed, Instant::now())).filter(|(typed, _)| !typed.is_empty());
+        let (Some(wanted), Chapters::Loaded(list)) = (wanted, &self.chapters) else {
+            return;
+        };
+        let season = list.chapters.get(self.selected).map(|c| c.key.season);
+        let mut last = None;
+        for (i, c) in list.chapters.iter().enumerate() {
+            let Number::Chapter(n) = c.key.number else {
+                continue;
+            };
+            if Some(c.key.season) == season {
+                last = Some(i);
+                if n >= wanted {
+                    break;
+                }
+            }
+        }
+        self.selected = last.unwrap_or(self.selected);
+    }
+
     fn count(&self) -> usize {
         match &self.chapters {
             Chapters::Loaded(list) => list.chapters.len(),
@@ -95,6 +135,8 @@ pub struct ReaderState {
     pub in_mpv: bool,
     /// That window has been closed since.
     pub mpv_closed: bool,
+    /// This chapter has been opened in mpv.
+    mpv_opened: bool,
     pub error: Option<String>,
     pub top: u16,
     /// Furthest `top` can go, and the body size; both written by the renderer.
@@ -191,6 +233,7 @@ impl App {
             desc_scroll: 0,
             desc_max: Cell::new(0),
             grid_cols: Cell::new(1),
+            jump: None,
         });
         match known {
             Some(list) => self.set_chapters(Ok(list)),
@@ -261,6 +304,23 @@ impl App {
             return;
         };
         let cols = m.grid_cols.get().max(1) as isize;
+        let typed = m.typing().map(str::to_string);
+        match (key.code, typed) {
+            (KeyCode::Char(c), typed) if c.is_ascii_digit() || (c == '.' && typed.is_some()) => {
+                let mut typed = typed.unwrap_or_default();
+                typed.push(c);
+                return m.jump_to(typed);
+            }
+            (KeyCode::Backspace, Some(mut typed)) => {
+                typed.pop();
+                return m.jump_to(typed);
+            }
+            (KeyCode::Esc, Some(_)) => {
+                m.jump = None;
+                return;
+            }
+            _ => m.jump = None,
+        }
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => self.view = self.manga_return,
             KeyCode::Left | KeyCode::Char('h') => m.move_by(-1),
@@ -326,6 +386,7 @@ impl App {
             image: None,
             in_mpv: false,
             mpv_closed: false,
+            mpv_opened: false,
             error: None,
             top: 0,
             top_max: Cell::new(0),
@@ -334,6 +395,7 @@ impl App {
             seq: self.reader.as_ref().map_or(0, |r| r.seq),
         });
         self.view = AppView::Reader;
+        self.status = Status::info("");
         self.add_continue_reading(manga);
         self.load_pages(0);
     }
@@ -358,6 +420,7 @@ impl App {
         r.image = None;
         r.in_mpv = false;
         r.mpv_closed = false;
+        r.mpv_opened = false;
         r.error = None;
         r.asked = None;
         services::spawn_pages(
@@ -475,6 +538,7 @@ impl App {
         match self.backend.player_mut().read(&files, r.page, &title).await {
             Ok(()) => {
                 r.in_mpv = true;
+                r.mpv_opened = true;
                 let page = r.page;
                 self.reading
                     .insert(r.manga.id.clone(), Bookmark { chapter, page });
@@ -528,6 +592,12 @@ impl App {
                 r.image = Some(image);
                 self.generation += 1;
                 let chapter = r.list.chapters[r.chapter].label();
+                if next >= r.pages.len() {
+                    self.read
+                        .entry(r.manga.id.clone())
+                        .or_default()
+                        .insert(chapter.clone());
+                }
                 self.reading.insert(
                     r.manga.id.clone(),
                     Bookmark {
@@ -593,6 +663,7 @@ impl App {
             KeyCode::Char(' ') | KeyCode::Char('n') | KeyCode::Left => self.turn(true),
             KeyCode::Char('p') | KeyCode::Right => self.turn(false),
             KeyCode::Char('r') if r.error.is_some() => self.load_pages(0),
+            KeyCode::Char('i') => self.reader_line_hidden = !self.reader_line_hidden,
             KeyCode::Char('d') => {
                 self.two_pages = !two_pages;
                 r.until = None;
@@ -609,7 +680,13 @@ impl App {
         }
     }
 
+    /// Whether the chapter labelled `chapter` was read to its end.
+    pub fn is_read(&self, manga_id: &str, chapter: &str) -> bool {
+        self.read.get(manga_id).is_some_and(|r| r.contains(chapter))
+    }
+
     pub(super) fn scroll_page(&mut self, down: bool) {
+        self.status = Status::info("");
         if let Some(r) = self.reader.as_mut() {
             r.top = if down {
                 (r.top + SCROLL_STEP).min(r.top_max.get())
@@ -621,6 +698,7 @@ impl App {
 
     /// Next or previous page, crossing into the neighbouring chapter at either end.
     fn turn(&mut self, forward: bool) {
+        self.status = Status::info("");
         let Some(r) = self.reader.as_mut() else {
             return;
         };
@@ -674,6 +752,14 @@ impl App {
             return;
         };
         self.backend.player_mut().kill_now();
+        // mpv doesn't say which page it is on, so moving on is what counts as having read it
+        if forward && r.mpv_opened {
+            self.read
+                .entry(r.manga.id.clone())
+                .or_default()
+                .insert(r.list.chapters[r.chapter].label());
+        }
+        self.status = Status::info("");
         r.chapter = next;
         // clamped to the real last page once the page list arrives
         // mpv opens a chapter at its start; the built-in reader backs into its end
@@ -683,6 +769,7 @@ impl App {
         if let Some(m) = self.manga.as_mut() {
             m.selected = next;
         }
+        self.save_state();
         self.load_pages(0);
     }
 
@@ -692,6 +779,7 @@ impl App {
             r.seq += 1; // drop whatever is still loading
             r.image = None;
             r.pages.clear();
+            self.status = Status::info(format!("{} chapters", r.list.chapters.len()));
         }
         self.view = AppView::Manga;
     }

@@ -65,12 +65,14 @@ const MANGA: (&str, &[(&str, &str)]) = (
     "manga",
     &[
         ("arrows / hjkl", "pick a chapter"),
+        ("0-9", "go to a chapter"),
         ("enter", "read it"),
         ("j k / wheel", "scroll the page"),
         ("space n ←", "next page"),
         ("p →", "previous page"),
         ("+ -", "zoom"),
         ("d", "one or two pages"),
+        ("i", "hide the page line"),
         ("r", "retry"),
         ("esc", "back"),
     ],
@@ -81,6 +83,7 @@ const MANGA_MPV: (&str, &[(&str, &str)]) = (
     "manga",
     &[
         ("arrows / hjkl", "pick a chapter"),
+        ("0-9", "go to a chapter"),
         ("enter", "read it in mpv"),
         ("← → in mpv", "next / previous page"),
         ("↑ ↓ + - in mpv", "scroll, zoom"),

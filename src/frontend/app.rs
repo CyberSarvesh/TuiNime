@@ -1,7 +1,7 @@
 mod manga;
 pub use manga::{Chapters, MangaLine, MangaState, PageImage, PageKey, ReaderState};
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -66,6 +66,10 @@ pub struct App {
     pub manga_pick: Option<usize>,
     /// Where reading stopped, by manga id.
     pub reading: HashMap<String, Bookmark>,
+    /// Chapters read to the end, by manga id.
+    read: HashMap<String, BTreeSet<String>>,
+    /// The reader's line was hidden with `i`.
+    pub reader_line_hidden: bool,
     /// Reader page width in cells.
     zoom: u16,
     /// Read two pages side by side where the screen is wide enough.
@@ -124,6 +128,8 @@ impl App {
             reader: None,
             manga_pick: None,
             reading: HashMap::new(),
+            read: HashMap::new(),
+            reader_line_hidden: false,
             zoom: Self::default_zoom(),
             two_pages: true,
             generation: 0,
@@ -147,6 +153,7 @@ impl App {
         }
         self.shelved[ROW_CONTINUE].set_items(saved.continue_reading);
         self.reading = saved.reading;
+        self.read = saved.read;
         self.two_pages = !saved.single_page;
         if saved.manga_mode {
             std::mem::swap(&mut self.carousels, &mut self.shelved);
@@ -167,6 +174,7 @@ impl App {
             manga_mode: self.manga_mode,
             continue_reading: manga_rows[ROW_CONTINUE].items.clone(),
             reading: self.reading.clone(),
+            read: self.read.clone(),
             single_page: !self.two_pages,
             theme: self.theme.kind,
             dub: self.dub,

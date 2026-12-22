@@ -39,6 +39,16 @@ pub fn render(f: &mut Frame, app: &App) {
         ..area
     };
 
+    // pages get the whole screen; the reader draws its own line
+    let whole_screen = app.view == AppView::Reader && app.posters.draws_images();
+    if whole_screen {
+        screens::reader::render(f, app, area, t);
+        if app.show_help {
+            screens::help::render(f, body, t, true, true);
+        }
+        return;
+    }
+
     render_header(f, app, header, t);
     // full-screen base: the player popup sits over whichever screen started playback
     let base = if app.view == AppView::Player {
@@ -104,10 +114,9 @@ pub fn hints(v: AppView) -> &'static str {
         AppView::Detail => "←↑↓→ episode  ⏎ play  s sub/dub  [ ] scroll text  ? help  esc back",
         AppView::Search => "type to search  ↑↓ pick  ⏎ open  esc clear/back  F1 help",
         AppView::Player => "esc stop  ? help",
-        AppView::Manga => "←↑↓→ chapter  ⏎ read  [ ] scroll text  ? help  esc back",
-        AppView::Reader => {
-            "j k scroll  space/← next  → back  + - zoom  d 1/2 pages  ? help  esc close"
-        }
+        AppView::Manga => "←↑↓→ chapter  0-9 go to  ⏎ read  [ ] scroll text  ? help  esc back",
+        // only without images; otherwise the reader draws its own line
+        AppView::Reader => "space/← next chapter  → previous  ⏎ reopen  ? help  esc close",
     }
 }
 
@@ -134,8 +143,6 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         "esc close"
     } else if app.view == AppView::Browse && app.manga_mode {
         "←→ move  ↑↓ rows  ⏎ open  tab anime  / search  ? help  q quit"
-    } else if app.view == AppView::Reader && !app.posters.draws_images() {
-        "space/← next chapter  → previous  ⏎ reopen  ? help  esc close"
     } else {
         hints(app.view)
     };

@@ -464,3 +464,104 @@ async fn a_narrow_screen_reads_one_page() {
     app.sync_reader();
     assert!(!reader(&app).asked.unwrap().pair);
 }
+
+#[tokio::test]
+async fn the_reader_keeps_one_line_which_i_hides() {
+    let mut app = graphic_app();
+    reading(&mut app, &["1"], 1, 7).await;
+    arrive(&mut app, 1).await;
+    let screen = draw(&app, 160, 40);
+    assert_eq!(reader(&app).view.get(), (160, 39));
+    assert!(!screen.contains("tuinime") && !screen.contains("1 chapters"));
+    let line = screen.lines().last().unwrap();
+    assert!(line.contains("page 1/7 · MangaDex · Group") && line.contains("esc close"));
+    press(&mut app, KeyCode::Char('i')).await;
+    assert!(!draw(&app, 160, 40).contains("page 1/7"));
+    press(&mut app, KeyCode::Char('i')).await;
+    assert!(draw(&app, 160, 40).contains("page 1/7"));
+}
+
+#[tokio::test]
+async fn the_reader_line_says_when_there_is_no_further_chapter() {
+    let mut app = graphic_app();
+    reading(&mut app, &["1"], 1, 2).await;
+    arrive(&mut app, 1).await;
+    press(&mut app, KeyCode::Char('i')).await;
+    press(&mut app, KeyCode::Right).await;
+    assert!(draw(&app, 160, 40).contains("this is the first chapter"));
+    press(&mut app, KeyCode::Left).await;
+    assert!(!draw(&app, 160, 40).contains("this is the first chapter"));
+}
+
+#[tokio::test]
+async fn a_chapter_is_read_once_its_last_page_was_shown() {
+    let mut app = graphic_app();
+    reading(&mut app, &["1", "2"], 1, 3).await;
+    arrive(&mut app, 1).await;
+    assert!(!app.is_read("m", "1"));
+    press(&mut app, KeyCode::Left).await;
+    arrive(&mut app, 2).await;
+    assert!(app.is_read("m", "1") && !app.is_read("m", "2"));
+    press(&mut app, KeyCode::Esc).await;
+    let screen = draw(&app, 100, 30);
+    assert!(
+        screen.contains("chapters · english · 2 · 1 read"),
+        "{screen}"
+    );
+}
+
+#[tokio::test]
+async fn moving_on_in_mpv_marks_the_chapter_read() {
+    let stand_in = if cfg!(windows) { "cmd" } else { "true" };
+    let mut app = reading_in_mpv(stand_in).await;
+    files_arrive(&mut app).await;
+    assert!(!app.is_read("m", "1"));
+    press(&mut app, KeyCode::Left).await;
+    assert!(app.is_read("m", "1"));
+}
+
+#[tokio::test]
+async fn the_chapter_list_marks_where_reading_stopped() {
+    let mut app = app();
+    app.reading.insert(
+        "m".into(),
+        Bookmark {
+            chapter: "2".into(),
+            page: 4,
+        },
+    );
+    app.open_manga_with(anime("m"), Some(list(&["1", "2", "3"], 1)));
+    press(&mut app, KeyCode::Left).await;
+    assert!(draw(&app, 100, 30).contains("▸ 2"));
+}
+
+#[tokio::test]
+async fn typing_a_number_goes_to_that_chapter() {
+    let mut app = app();
+    let labels = ["1", "2", "12", "12.5", "120", "Omake"];
+    app.open_manga_with(anime("m"), Some(list(&labels, 1)));
+    let at = |app: &App| app.manga.as_ref().unwrap().selected;
+    press(&mut app, KeyCode::Char('1')).await;
+    assert_eq!(at(&app), 0);
+    press(&mut app, KeyCode::Char('2')).await;
+    assert_eq!(at(&app), 2);
+    assert!(draw(&app, 100, 30).contains("go to 12"));
+    press(&mut app, KeyCode::Char('.')).await;
+    press(&mut app, KeyCode::Char('5')).await;
+    assert_eq!(at(&app), 3);
+    // backspace and esc deal with the number before they leave the page
+    press(&mut app, KeyCode::Backspace).await;
+    press(&mut app, KeyCode::Backspace).await;
+    assert_eq!(at(&app), 2);
+    press(&mut app, KeyCode::Esc).await;
+    assert_eq!(app.view, AppView::Manga);
+    // a missing number goes to the next one there is, or the last numbered chapter
+    press(&mut app, KeyCode::Char('9')).await;
+    assert_eq!(at(&app), 2);
+    press(&mut app, KeyCode::Char('9')).await;
+    press(&mut app, KeyCode::Char('9')).await;
+    assert_eq!(at(&app), 4);
+    press(&mut app, KeyCode::Left).await;
+    press(&mut app, KeyCode::Char('2')).await;
+    assert_eq!(at(&app), 1);
+}
