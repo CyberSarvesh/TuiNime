@@ -10,7 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::Frame;
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
-use ratatui_image::StatefulImage;
+use ratatui_image::{Resize, StatefulImage};
 
 use crate::backend::cache::ImageCache;
 
@@ -74,7 +74,12 @@ impl PosterRenderer {
             states.insert(key.clone(), self.picker.new_resize_protocol(img));
         }
         if let Some(state) = states.get_mut(&key) {
-            f.render_stateful_widget(StatefulImage::default(), area, state);
+            // covers are small files: enlarge them to the space they were given
+            f.render_stateful_widget(
+                StatefulImage::default().resize(Resize::Scale(None)),
+                area,
+                state,
+            );
             true
         } else {
             false

@@ -17,8 +17,14 @@ Planned as 0.2.0.
 - Chapters from MangaDex, WeebCentral and MangaPill, merged chapter by chapter.
 - Install with Scoop on Windows.
 
+### Changed
+
+- Browse shows much bigger posters without boxes around them. Rows that don't fit are named at the bottom.
+- The details and manga pages have a bigger cover with the year, score and genres under it, and the episode or chapter box is only as tall as it needs to be.
+
 ### Fixed
 
+- Every row on browse shows posters; with three rows, some showed only text.
 - mpv no longer keeps playing after tuinime is closed with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 - A video that mpv can't play is reported as an error instead of "playback finished".
 - A search with no results asks AniList once instead of repeating.

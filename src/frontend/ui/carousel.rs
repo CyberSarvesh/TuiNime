@@ -4,14 +4,14 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Padding, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
 use crate::backend::cache::ImageCache;
 use crate::backend::providers::traits::Anime;
 use crate::frontend::theme::Theme;
-use crate::frontend::ui::hero::poster_width_for;
+use crate::frontend::ui::hero::{poster_width_for, render_cover_placeholder};
 use crate::frontend::widgets::poster::PosterRenderer;
 use crate::frontend::widgets::scrollbar::ThemedScrollbar;
 
@@ -55,18 +55,17 @@ impl CarouselState {
     }
 }
 
-/// Rows needed for a card's text: title, rule, score/year, episodes.
-const TEXT_LINES: u16 = 4;
-const MIN_CARD_W: u16 = 18;
-const MAX_CARD_W: u16 = 30;
+/// Lines under a card's poster: title, then score, year and episodes.
+const TEXT_LINES: u16 = 2;
+const MIN_POSTER_H: u16 = 4;
+const MAX_POSTER_H: u16 = 18;
+const MIN_CARD_W: u16 = 16;
+/// Columns between cards.
+const GAP: u16 = 2;
 
-/// Card width for a given card height: wide enough for an undistorted poster above the text.
+/// Card width for a given card height: that of an undistorted poster above the text.
 pub fn card_width_for(card_h: u16) -> u16 {
-    let poster_h = card_h.saturating_sub(2 + TEXT_LINES);
-    if poster_h < 3 {
-        return MIN_CARD_W;
-    }
-    (poster_width_for(poster_h) + 4).clamp(MIN_CARD_W, MAX_CARD_W)
+    poster_width_for(card_h.saturating_sub(TEXT_LINES).min(MAX_POSTER_H)).max(MIN_CARD_W)
 }
 
 pub struct RowStyle<'a> {
@@ -87,7 +86,6 @@ pub fn render(
     t: Theme,
 ) -> CardAreas {
     let RowStyle { focused, spinner } = style;
-    let border_style = Style::default().fg(if focused { t.border_focus } else { t.border });
     let title_style = if focused {
         Style::default().fg(t.accent).add_modifier(Modifier::BOLD)
     } else {
@@ -96,21 +94,26 @@ pub fn render(
     let count = if state.items.is_empty() {
         String::new()
     } else {
-        format!("{}/{}", state.selected + 1, state.items.len())
+        format!(" {}/{}", state.selected + 1, state.items.len())
     };
-    let block = Block::default()
-        .title(Line::from(vec![
-            Span::styled(format!(" {} ", state.title.to_lowercase()), title_style),
-            Span::styled(count, Style::default().fg(t.text_muted)),
-            Span::raw(" "),
-        ]))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(border_style)
-        .style(Style::default().bg(t.surface))
-        .padding(Padding::horizontal(1));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let title = Line::from(vec![
+        Span::styled(state.title.to_lowercase(), title_style),
+        Span::styled(count, Style::default().fg(t.text_muted)),
+    ]);
+    let title_w = title.width() as u16;
+    f.render_widget(
+        Paragraph::new(title),
+        Rect {
+            height: area.height.min(1),
+            ..area
+        },
+    );
+    // the row's title sits on top and a blank line separates it from the next row
+    let inner = Rect {
+        y: area.y + 1,
+        height: area.height.saturating_sub(2),
+        ..area
+    };
     let mut cards = CardAreas::new();
     if inner.width == 0 || inner.height == 0 {
         return cards;
@@ -139,17 +142,13 @@ pub fn render(
         return cards;
     }
 
-    // leave the last row for the scrollbar; cards grow with the row so posters keep their shape
-    let card_h = inner.height.saturating_sub(1).min(20);
-    if card_h < 3 {
+    let card_h = inner.height.min(MAX_POSTER_H + TEXT_LINES);
+    let avail = inner.width.saturating_sub(4); // 2 columns each side for the ‹ › arrows
+    if card_h < TEXT_LINES || avail == 0 {
         return cards;
     }
-    // as many cards as fit at their natural width, then stretched to fill the row evenly
-    let avail = inner.width.saturating_sub(4); // 2 columns each side for the ‹ › arrows
-    let visible = ((avail + 1) / (card_width_for(card_h) + 1)).max(1) as usize;
-    let card_w = ((avail + 1) / visible as u16)
-        .saturating_sub(1)
-        .clamp(MIN_CARD_W.min(avail), MAX_CARD_W + 8);
+    let card_w = card_width_for(card_h).min(avail);
+    let visible = ((avail + GAP) / (card_w + GAP)).max(1) as usize;
     // `scroll_*` doesn't know the screen width, so clamp here to keep the selection on screen
     let offset = if state.selected >= state.offset + visible {
         state.selected + 1 - visible
@@ -182,13 +181,14 @@ pub fn render(
             },
         );
     }
-    let used = (end - offset) as u16 * (card_w + 1);
-    let start_x = inner.x + 2 + avail.saturating_sub(used.saturating_sub(1)) / 2; // center the cards
+    // a full row spreads out to both edges; a short one keeps its cards together
+    let gap = if state.items.len() >= visible && visible > 1 {
+        (avail - visible as u16 * card_w) / (visible as u16 - 1)
+    } else {
+        GAP
+    };
     for (idx, anime) in state.items[offset..end].iter().enumerate() {
-        let x = start_x + (idx as u16) * (card_w + 1);
-        if x + card_w > inner.x + inner.width.saturating_sub(1) {
-            break;
-        }
+        let x = inner.x + 2 + idx as u16 * (card_w + gap);
         let selected = offset + idx == state.selected && focused;
         let card = Rect {
             x,
@@ -200,10 +200,11 @@ pub fn render(
         cards.push((card, offset + idx));
     }
     if state.items.len() > visible {
+        // on the title's line, so it takes no height from the posters
         let bar = Rect {
-            x: inner.x + 2,
-            y: inner.y + inner.height - 1,
-            width: inner.width.saturating_sub(4),
+            x: area.x + title_w + 2,
+            y: area.y,
+            width: area.width.saturating_sub(title_w + 2),
             height: 1,
         };
         ThemedScrollbar {
@@ -226,91 +227,73 @@ fn render_card(
     posters: &PosterRenderer,
     t: Theme,
 ) {
-    let border_style = if selected {
-        Style::default()
-            .fg(t.border_focus)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(t.border)
-    };
-    let bg = if selected { t.surface_hover } else { t.surface };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(border_style)
-        .style(Style::default().bg(bg))
-        .padding(Padding::horizontal(1));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    if inner.height < 2 {
-        return;
-    }
-    let poster_h = inner.height.saturating_sub(TEXT_LINES);
-    let drew_poster = poster_h >= 3
-        && inner.width >= 8
-        && anime.cover_image.as_deref().is_some_and(|url| {
-            cache.is_cached(url)
-                && posters.render(
-                    f,
-                    Rect {
-                        height: poster_h,
-                        ..inner
-                    },
-                    url,
-                    cache,
-                )
-        });
-    if poster_h >= 3 && !drew_poster {
-        crate::frontend::ui::hero::render_cover_placeholder(
-            f,
-            Rect {
-                height: poster_h,
-                ..inner
-            },
-            anime.cover_image.is_some(),
-            t,
-        );
+    let poster_h = area.height.saturating_sub(TEXT_LINES);
+    if poster_h >= MIN_POSTER_H {
+        let poster = Rect {
+            height: poster_h,
+            ..area
+        };
+        let drew = anime
+            .cover_image
+            .as_deref()
+            .is_some_and(|url| cache.is_cached(url) && posters.render(f, poster, url, cache));
+        if !drew {
+            render_cover_placeholder(f, poster, anime.cover_image.is_some(), t);
+        }
     }
 
-    let title_style = if selected {
-        Style::default().fg(t.text).add_modifier(Modifier::BOLD)
+    let (mark, title_style) = if selected {
+        let style = Style::default()
+            .fg(t.bg)
+            .bg(t.accent)
+            .add_modifier(Modifier::BOLD);
+        ("▸ ", style)
     } else {
-        Style::default().fg(t.text_dim)
+        ("", Style::default().fg(t.text))
     };
-    let title = cozy_truncate(&anime.title, inner.width as usize);
+    let width = area.width as usize;
+    let title = cozy_truncate(&anime.title, width.saturating_sub(mark.chars().count()));
     let score = anime
         .score
         .map(|s| format!("★ {s}"))
         .unwrap_or_else(|| "☆ —".to_string());
-    let year = anime.year.map(|y| y.to_string()).unwrap_or_default();
-    let ep = anime
+    let mut facts = Line::from(Span::styled(score, Style::default().fg(t.accent)));
+    let year = anime.year.map(|y| y.to_string());
+    let episodes = anime
         .episodes
         .filter(|e| *e > 0)
-        .map(|e| format!("{e} eps"))
-        .unwrap_or_default();
-    let lines = vec![
-        Line::from(Span::styled(title, title_style)),
-        Line::from(Span::styled(
-            "─".repeat((inner.width as usize).min(12)),
-            Style::default().fg(t.border),
-        )),
-        Line::from(vec![
-            Span::styled(score, Style::default().fg(t.accent)),
-            Span::raw("  "),
-            Span::styled(year, Style::default().fg(t.text_muted)),
-        ]),
-        Line::from(Span::styled(ep, Style::default().fg(t.text_muted))),
-    ];
-    let text_area = if poster_h >= 3 {
-        Rect {
-            y: inner.y + poster_h,
-            height: inner.height - poster_h,
-            ..inner
+        .map(|e| format!("{e} eps"));
+    for fact in [year, episodes].into_iter().flatten() {
+        // left out rather than cut in half
+        if facts.width() + 2 + fact.len() <= width {
+            facts.push_span(Span::styled(
+                format!("  {fact}"),
+                Style::default().fg(t.text_muted),
+            ));
         }
-    } else {
-        inner
+    }
+    let text = Rect {
+        y: area.y
+            + if poster_h >= MIN_POSTER_H {
+                poster_h
+            } else {
+                0
+            },
+        height: TEXT_LINES,
+        ..area
     };
-    f.render_widget(Paragraph::new(lines), text_area);
+    f.render_widget(
+        Paragraph::new(format!("{mark}{title}")).style(title_style),
+        Rect { height: 1, ..text },
+    );
+    f.render_widget(
+        Paragraph::new(facts),
+        Rect {
+            y: text.y + 1,
+            height: 1,
+            ..text
+        },
+    );
 }
 
 fn cozy_truncate(s: &str, max: usize) -> String {
@@ -319,13 +302,11 @@ fn cozy_truncate(s: &str, max: usize) -> String {
     if chars.len() <= max {
         return s.to_string();
     }
-    let mut cut = max.saturating_sub(1);
-    while cut > max.saturating_sub(6) && cut < chars.len() && chars[cut] != ' ' {
-        cut -= 1;
-    }
-    if cut <= 4 {
-        cut = max - 1;
-    }
+    let end = max - 1;
+    let cut = (end.saturating_sub(4).max(1)..=end)
+        .rev()
+        .find(|i| chars[*i] == ' ')
+        .unwrap_or(end);
     let mut t: String = chars[..cut].iter().collect();
     t = t.trim_end().to_string();
     t.push('…');
@@ -370,12 +351,15 @@ mod tests {
     fn card_width_grows_with_height() {
         assert_eq!(card_width_for(6), MIN_CARD_W); // no room for a poster
         assert!(card_width_for(20) > card_width_for(12));
-        assert_eq!(card_width_for(60), MAX_CARD_W);
+        assert_eq!(card_width_for(60), poster_width_for(MAX_POSTER_H));
     }
 
     #[test]
     fn truncate_is_unicode_safe() {
         assert_eq!(cozy_truncate("short", 10), "short");
+        // cut between words when one ends near the edge, otherwise use the whole width
+        assert_eq!(cozy_truncate("Hello there world", 13), "Hello there…");
+        assert_eq!(cozy_truncate("The Cold Something", 14), "The Cold Some…");
         let t = cozy_truncate("葬送のフリーレン 第2期 スペシャル", 8);
         assert!(t.ends_with('…') && t.chars().count() <= 8);
     }

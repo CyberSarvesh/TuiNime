@@ -11,11 +11,15 @@ use ratatui::{
 use crate::frontend::app::{App, Chapters, MangaState};
 use crate::frontend::state::{add_hit, spinner_frame, HitTarget};
 use crate::frontend::theme::Theme;
-use crate::frontend::ui::hero::{poster_width_for, render_cover_placeholder};
-use crate::frontend::widgets::meta;
+use crate::frontend::widgets::info;
 
 /// Width of one cell in the chapter grid.
 const CELL_W: u16 = 9;
+
+/// Chapters per line in a box `width` wide (a border and a space on each side).
+fn grid_cols(width: u16) -> usize {
+    (width.saturating_sub(4) / CELL_W).max(1) as usize
+}
 
 pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let Some(m) = &app.manga else { return };
@@ -27,39 +31,13 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     if area.width < 10 || area.height < 4 {
         return;
     }
-    let poster_w = if area.width >= 70 {
-        poster_width_for(area.height).clamp(14, area.width / 4)
-    } else {
-        0
-    };
-    if poster_w > 0 {
-        let cover = Rect {
-            width: poster_w,
-            height: (poster_w * 3 / 4).min(area.height),
-            ..area
-        };
-        let url = m.manga.cover_image.as_deref();
-        if !url.is_some_and(|u| app.posters.render(f, cover, u, &app.backend.cache)) {
-            render_cover_placeholder(f, cover, url.is_some(), t);
-        }
-    }
-    let gap = if poster_w > 0 { 2 } else { 0 };
-    let right = Rect {
-        x: area.x + poster_w + gap,
-        width: area.width - poster_w - gap,
-        ..area
-    };
+    let (right, facts) = info::cover_column(f, app, &m.manga, area, t);
 
-    let mut head = vec![
-        Line::from(Span::styled(
-            m.manga.title.clone(),
-            Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-        )),
-        meta::meta_line(&m.manga, t),
-    ];
-    if !m.manga.genres.is_empty() {
-        head.push(meta::genre_line(&m.manga, t));
-    }
+    let mut head = vec![Line::from(Span::styled(
+        m.manga.title.clone(),
+        Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+    ))];
+    head.extend(facts);
     let head_h = (head.len() as u16).min(right.height);
     f.render_widget(
         Paragraph::new(head),
@@ -76,23 +54,19 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     if rest.height < 3 {
         return;
     }
-    let desc = m
-        .manga
-        .description
-        .as_deref()
-        .unwrap_or("no description yet.");
-    let width = rest.width.max(1) as usize;
-    let lines: usize = desc
-        .lines()
-        .map(|l| l.chars().count().div_ceil(width).max(1))
-        .sum();
-    let desc_h = (lines as u16)
-        .clamp(1, (rest.height / 3).clamp(2, 10))
-        .min(rest.height.saturating_sub(4));
+    let desc = info::description(&m.manga);
+    let lines = info::wrapped_lines(&desc, rest.width);
+    let list_h = match &m.chapters {
+        Chapters::Loading => 4,
+        Chapters::Failed(_) => 7,
+        // the borders and the line about the highlighted chapter
+        Chapters::Loaded(list) => list.chapters.len().div_ceil(grid_cols(rest.width)) + 3,
+    };
+    let (desc_h, grid_h) = info::split(rest.height, lines, list_h);
     let max = (lines as u16).saturating_sub(desc_h);
     m.desc_max.set(max);
     f.render_widget(
-        Paragraph::new(desc.to_string())
+        Paragraph::new(desc)
             .style(Style::default().fg(t.text_dim))
             .wrap(Wrap { trim: true })
             .scroll((m.desc_scroll.min(max), 0)),
@@ -103,7 +77,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     );
     let grid = Rect {
         y: rest.y + desc_h + 1,
-        height: rest.height.saturating_sub(desc_h + 1),
+        height: grid_h,
         ..rest
     };
     render_chapters(f, app, m, grid, t);
@@ -179,7 +153,7 @@ fn render_chapters(f: &mut Frame, app: &App, m: &MangaState, area: Rect, t: Them
         Chapters::Loaded(list) => list,
     };
 
-    let cols = (inner.width / CELL_W).max(1) as usize;
+    let cols = grid_cols(area.width);
     m.grid_cols.set(cols);
     // the last line describes the highlighted chapter
     let grid_h = inner.height.saturating_sub(1).max(1) as usize;

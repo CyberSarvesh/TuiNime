@@ -13,11 +13,15 @@ use crate::frontend::app::{App, Chapters, MangaLine};
 use crate::frontend::layout;
 use crate::frontend::state::{add_hit, spinner_frame, DetailState, Episodes, HitTarget, Hits};
 use crate::frontend::theme::Theme;
-use crate::frontend::ui::hero::{poster_width_for, render_cover_placeholder};
-use crate::frontend::widgets::meta;
+use crate::frontend::widgets::info;
 
 /// Width of one cell in the episode grid, e.g. `  12  `.
 const EP_CELL_W: u16 = 7;
+
+/// Episodes per line in a box `width` wide (a border and a space on each side).
+fn grid_cols(width: u16) -> usize {
+    ((width.saturating_sub(4) / EP_CELL_W) as usize).max(1)
+}
 
 pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let Some(d) = &app.detail else { return };
@@ -30,48 +34,27 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         return;
     }
 
-    // poster column only when there is room for it next to the text
-    let poster_w = if area.width >= 70 {
-        poster_width_for(area.height).clamp(14, area.width / 4)
-    } else {
-        0
-    };
-    if poster_w > 0 {
-        let poster_h = (poster_w * 3 / 4).min(area.height);
-        let cover = Rect {
-            width: poster_w,
-            height: poster_h,
-            ..area
-        };
-        let url = d.anime.cover_image.as_deref();
-        if !url.is_some_and(|u| app.posters.render(f, cover, u, &app.backend.cache)) {
-            render_cover_placeholder(f, cover, url.is_some(), t);
-        }
-    }
-    let gap = if poster_w > 0 { 2 } else { 0 };
-    let right = Rect {
-        x: area.x + poster_w + gap,
-        width: area.width - poster_w - gap,
-        ..area
-    };
-    render_info(f, d, right, app, t);
+    let (right, facts) = info::cover_column(f, app, &d.anime, area, t);
+    render_info(f, d, right, facts, app, t);
     if let (Some(at), MangaLine::Known { manga, .. }) = (app.manga_pick, &d.manga) {
         render_pick(f, manga, at, area, t);
     }
 }
 
-fn render_info(f: &mut Frame, d: &DetailState, area: Rect, app: &App, t: Theme) {
+fn render_info(
+    f: &mut Frame,
+    d: &DetailState,
+    area: Rect,
+    facts: Vec<Line<'static>>,
+    app: &App,
+    t: Theme,
+) {
     let a = &d.anime;
-    let mut head = vec![
-        Line::from(Span::styled(
-            a.title.clone(),
-            Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-        )),
-        meta::meta_line(a, t),
-    ];
-    if !a.genres.is_empty() {
-        head.push(meta::genre_line(a, t));
-    }
+    let mut head = vec![Line::from(Span::styled(
+        a.title.clone(),
+        Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+    ))];
+    head.extend(facts);
     if !a.alt_titles.is_empty() {
         let aka = a
             .alt_titles
@@ -107,20 +90,23 @@ fn render_info(f: &mut Frame, d: &DetailState, area: Rect, app: &App, t: Theme) 
     if rest.height < 3 {
         return;
     }
-    // description takes the lines it needs (up to a third of what's left); episodes get the rest
-    let needed = wrapped_lines(desc_text(d), rest.width) as u16;
-    let desc_h = needed
-        .clamp(1, (rest.height / 3).clamp(2, 10))
-        .min(rest.height.saturating_sub(4));
+    let text = info::description(a);
+    let list_h = match &d.episodes {
+        Episodes::Loading => 5,
+        Episodes::Failed(_) => 8,
+        // the borders and the line about the highlighted episode
+        Episodes::Loaded(list) => list.episodes.len().div_ceil(grid_cols(rest.width)) + 3,
+    };
+    let (desc_h, eps_h) = info::split(rest.height, info::wrapped_lines(&text, rest.width), list_h);
     let desc_area = Rect {
         height: desc_h,
         ..rest
     };
-    render_description(f, d, desc_area, t);
+    render_description(f, d, &text, desc_area, t);
 
     let eps_area = Rect {
         y: rest.y + desc_h + 1,
-        height: rest.height.saturating_sub(desc_h + 1),
+        height: eps_h,
         ..rest
     };
     render_episodes(f, d, eps_area, app.dub, app.tick, &app.hits, t);
@@ -187,27 +173,11 @@ fn render_pick(f: &mut Frame, manga: &[Anime], at: usize, area: Rect, t: Theme) 
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-fn desc_text(d: &DetailState) -> &str {
-    d.anime
-        .description
-        .as_deref()
-        .unwrap_or("no description yet.")
-}
-
-/// Rough wrapped line count (so `]` stops at the end); exact wrapping is ratatui's job.
-fn wrapped_lines(text: &str, width: u16) -> usize {
-    let w = width.max(1) as usize;
-    text.lines()
-        .map(|l| l.chars().count().div_ceil(w).max(1))
-        .sum()
-}
-
-fn render_description(f: &mut Frame, d: &DetailState, area: Rect, t: Theme) {
+fn render_description(f: &mut Frame, d: &DetailState, text: &str, area: Rect, t: Theme) {
     if area.height == 0 {
         return;
     }
-    let text = desc_text(d);
-    let max = (wrapped_lines(text, area.width) as u16).saturating_sub(area.height);
+    let max = (info::wrapped_lines(text, area.width) as u16).saturating_sub(area.height);
     d.desc_max.set(max);
     let scroll = d.desc_scroll.min(max);
     let p = Paragraph::new(text.to_string())
@@ -332,7 +302,7 @@ fn render_episodes(
         Episodes::Loaded(list) => list,
     };
 
-    let cols = ((inner.width / EP_CELL_W) as usize).max(1);
+    let cols = grid_cols(area.width);
     d.grid_cols.set(cols);
     // last line shows which episode is highlighted
     let grid_h = inner.height.saturating_sub(1).max(1) as usize;
