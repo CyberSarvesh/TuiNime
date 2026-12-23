@@ -18,12 +18,12 @@ pub fn pretty_status(status: &str) -> &'static str {
     }
 }
 
-/// `2026  ★ 76  12 eps  airing` — only the parts that are known.
+/// `2026 · ★ 76 · 12 eps · airing` — only the parts that are known.
 pub fn meta_line(anime: &Anime, t: Theme) -> Line<'static> {
     let mut parts: Vec<Span<'static>> = Vec::new();
     let mut push = |s: String, style: Style| {
         if !parts.is_empty() {
-            parts.push(Span::styled("  ·  ", Style::default().fg(t.text_muted)));
+            parts.push(Span::styled(" · ", Style::default().fg(t.text_muted)));
         }
         parts.push(Span::styled(s, style));
     };
@@ -79,6 +79,6 @@ mod tests {
             .iter()
             .map(|s| s.content.as_ref())
             .collect();
-        assert_eq!(text, "2026  ·  12 eps  ·  airing");
+        assert_eq!(text, "2026 · 12 eps · airing");
     }
 }

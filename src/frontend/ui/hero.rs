@@ -4,7 +4,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Padding, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
     Frame,
 };
 
@@ -45,14 +45,11 @@ pub fn render(
     posters: &PosterRenderer,
     t: Theme,
 ) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(t.border))
-        .style(Style::default().bg(t.surface).fg(t.text))
-        .padding(Padding::horizontal(1));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    // a blank line below separates it from the rows
+    let inner = Rect {
+        height: area.height.saturating_sub(1),
+        ..area
+    };
     if inner.width < 20 || inner.height < 3 {
         return;
     }
@@ -106,7 +103,9 @@ pub fn render(
         .description
         .as_deref()
         .unwrap_or("no description yet.")
-        .replace('\n', " ");
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     lines.push(Line::from(Span::styled(
         desc,
         Style::default().fg(t.text_dim),

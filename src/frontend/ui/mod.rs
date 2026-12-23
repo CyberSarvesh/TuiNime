@@ -285,6 +285,50 @@ mod screen_tests {
     }
 
     #[tokio::test]
+    async fn browse_names_the_rows_that_do_not_fit() {
+        let mut a = loaded_app().await;
+        let s = draw(&a, 100, 30);
+        show("browse (100x30)", &s);
+        assert!(s.contains("trending now 1/12"));
+        assert!(s.contains("↓ popular this season (fall 2026)"));
+        a.on_key(key(KeyCode::Down)).await;
+        let s = draw(&a, 100, 30);
+        assert!(s.contains("↑ trending now") && s.contains("popular this season (fall 2026) 1/8"));
+        assert!(!draw(&a, 140, 50).contains("↑ trending now"), "both fit");
+    }
+
+    #[tokio::test]
+    async fn the_highlighted_card_is_marked() {
+        let mut a = loaded_app().await;
+        a.on_key(key(KeyCode::Right)).await;
+        let s = draw(&a, 100, 30);
+        assert!(s.contains("▸ Trending") && s.matches('▸').count() == 1);
+        assert!(s.contains("★ 71  2026  13 eps"));
+    }
+
+    #[tokio::test]
+    async fn details_box_is_as_tall_as_its_episodes() {
+        let a = detail_app(12).await;
+        let s = draw(&a, 170, 50);
+        show("details, 12 episodes (170x50)", &s);
+        let at = |what: &str| s.lines().position(|l| l.contains(what)).unwrap();
+        assert_eq!(at("from hianime.at") - at("episodes · sub"), 3);
+        // the facts sit under the cover, not next to it
+        assert!(at("★ 70") > at("no cover"));
+        let long = detail_app(2000).await;
+        assert!(draw(&long, 170, 50).contains("▼ more below"));
+    }
+
+    #[tokio::test]
+    async fn narrow_details_keep_the_facts_under_the_title() {
+        let a = detail_app(12).await;
+        let s = draw(&a, 60, 30);
+        let at = |what: &str| s.lines().position(|l| l.contains(what)).unwrap();
+        assert_eq!(at("★ 70"), at("Trending Show 0") + 1);
+        assert!(s.contains("Action · Fantasy"));
+    }
+
+    #[tokio::test]
     async fn browse_small_window_keeps_status_over_hints() {
         let mut a = loaded_app().await;
         a.status = Status::error("search failed: connection refused");
