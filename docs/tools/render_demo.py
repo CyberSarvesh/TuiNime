@@ -161,7 +161,7 @@ def window(screen):
     for i, color in enumerate([(237, 106, 94), (245, 191, 79), (98, 197, 84)]):
         cx = x0 + 22 + i * 22
         d.ellipse([cx - 6, y0 + BAR // 2 - 6, cx + 6, y0 + BAR // 2 + 6], fill=color)
-    title = "tuinime — anime in your terminal"
+    title = "tuinime — anime and manga in your terminal"
     d.text((x0 + win_w // 2, y0 + BAR // 2), title, font=font("CascadiaMono.ttf", 14), fill=(168, 153, 132), anchor="mm")
     canvas.paste(screen, (x0 + 1, y0 + BAR))
     return canvas
@@ -191,7 +191,7 @@ def banner():
         pass
     d.text((86, 78), "ฅ", font=font("LeelawUI.ttf", 96), fill=(214, 167, 98))
     d.text((176, 70), "tuinime", font=title, fill=(214, 167, 98))
-    d.text((182, 200), "anime, in your terminal", font=font("CascadiaMono.ttf", 34), fill=(213, 196, 161))
+    d.text((182, 200), "anime and manga, in your terminal", font=font("CascadiaMono.ttf", 34), fill=(213, 196, 161))
     for i, (name, color) in enumerate([("cozy", (214, 167, 98)), ("midnight", (138, 180, 255)), ("paper", (242, 236, 224))]):
         x = 186 + i * 150
         d.ellipse([x, 256, x + 12, 268], fill=color)

@@ -1,11 +1,11 @@
 <div align="center">
 
-<img src="docs/media/banner.png" alt="tuinime — anime, in your terminal" width="100%">
+<img src="docs/media/banner.png" alt="tuinime — anime and manga, in your terminal" width="100%">
 
-### ฅ^•ﻌ•^ฅ &nbsp; anime, in your terminal &nbsp; ฅ^•ﻌ•^ฅ
+### ฅ^•ﻌ•^ฅ &nbsp; anime and manga, in your terminal &nbsp; ฅ^•ﻌ•^ฅ
 
-**Browse what's trending, search anything, pick an episode, and press Enter.**<br>
-A cozy, poster-first TUI that streams straight into [mpv](https://mpv.io) — no browser, no ads, no tabs.
+**Watch anime and read manga from one app. Browse, search, pick an episode or chapter, and press Enter.**<br>
+A cozy, poster-first TUI for Windows, macOS and Linux. Anime plays in [mpv](https://mpv.io); manga opens right in the terminal, or in mpv if yours can't show images.
 
 [![Rust](https://img.shields.io/badge/rust-stable-d6a762?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![ratatui](https://img.shields.io/badge/built%20with-ratatui-8eb8ff?style=flat-square)](https://ratatui.rs)
@@ -29,6 +29,7 @@ A cozy, poster-first TUI that streams straight into [mpv](https://mpv.io) — no
 <summary><b>📖 Contents</b></summary>
 
 - [✨ Features](#-features)
+- [💻 Works with your setup](#-works-with-your-setup)
 - [📸 A closer look](#-a-closer-look)
 - [🚀 Quick start](#-quick-start)
 - [⌨️ Keys](#️-keys)
@@ -42,9 +43,26 @@ A cozy, poster-first TUI that streams straight into [mpv](https://mpv.io) — no
 
 </details>
 
+> [!NOTE]
+> **Manga is not in the released `0.1.0` yet.** The installers, Homebrew and Scoop give you anime only until `0.2.0` comes out. To get manga, resume and the next-episode countdown now, install with [Rust](https://rustup.rs): `cargo install --locked --git https://github.com/CyberSarvesh/TuiNime tuinime`
+
 ## ✨ Features
 
 <table>
+<tr>
+<td width="50%" valign="top">
+
+### 📺 Watch anime
+Pick an episode and it plays in mpv, **sub or dub**. tuinime remembers the second you stopped at, dims what you've watched, and starts the next episode by itself.
+
+</td>
+<td width="50%" valign="top">
+
+### 📖 Read manga
+Press <kbd>Tab</kbd> for manga, or <kbd>m</kbd> on a show to open the manga it came from. Two pages side by side, zoom, read marks, and chapters merged from three sources. [More](#-manga)
+
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 
@@ -62,7 +80,7 @@ Results appear while you type, with posters, score, year and genres. Recent sear
 <tr>
 <td valign="top">
 
-### 📺 Real episode picker
+### 🗂️ Real episode picker
 A full details page with poster, synopsis, alternate titles and an episode grid you move through with the arrow keys. Toggle **sub ↔ dub** with <kbd>s</kbd>.
 
 </td>
@@ -102,6 +120,20 @@ The layout resizes with your terminal: posters keep their shape, cards stretch t
 </td>
 </tr>
 </table>
+
+## 💻 Works with your setup
+
+There are builds for **Windows** (x64), **macOS** (Intel and Apple silicon) and **Linux** (x64 and ARM). What you see depends on your terminal, and tuinime checks that at startup:
+
+| Your terminal | Posters | Anime | Manga |
+|---|---|---|---|
+| **Shows images** (Kitty, Sixel or iTerm2 images): Windows Terminal, Kitty, WezTerm, iTerm2, foot… | full pictures | in mpv | in the terminal |
+| **Doesn't show images**: macOS Terminal, Alacritty… | block art | in mpv | in an mpv window |
+| **Over SSH** | same as above | no, mpv would open on the other machine | only if your terminal shows images |
+
+Everywhere, anime needs [mpv](#mpv) installed.
+
+Manga and resuming an episode have only been tried on Windows so far. They are built to work the same on macOS and Linux, but nobody has confirmed that yet; if something doesn't work, please [open an issue](https://github.com/CyberSarvesh/TuiNime/issues).
 
 ## 📸 A closer look
 
@@ -174,7 +206,7 @@ These don't work yet, so use one of the options above for now.
 
 ### mpv
 
-tuinime plays video in [mpv](https://mpv.io/installation/), so it needs to be on your `PATH`. Scoop installs it for you; the other installers don't, so install it separately:
+tuinime plays video in [mpv](https://mpv.io/installation/), and shows manga in it when the terminal has no images, so it needs to be on your `PATH`. Scoop installs it for you; the other installers don't, so install it separately:
 
 ```bash
 winget install shinchiro.mpv   # Windows
@@ -412,7 +444,7 @@ AniList occasionally answers slowly; the rows show a spinner meanwhile and fill 
 - [**mpv**](https://mpv.io) — the player that does the real work
 
 > [!IMPORTANT]
-> tuinime doesn't host or upload any video; it only reads what public sites already serve. Respect copyright and the laws where you live, and support official releases when you can.
+> tuinime doesn't host or upload any video or manga; it only reads what public sites already serve. Respect copyright and the laws where you live, and support official releases when you can.
 
 <div align="center">
 <br>
