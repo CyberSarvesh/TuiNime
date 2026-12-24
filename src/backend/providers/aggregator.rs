@@ -185,13 +185,6 @@ where
             lines,
         ))
     }
-
-    /// Streams for episode 1 — what `p` plays straight from browse.
-    pub async fn resolve_for_anime(&self, anime: &Anime) -> Result<Streams> {
-        let list = self.episodes_for(anime).await?;
-        self.streams_with_fallback(anime, list.provider, &list.episodes[0])
-            .await
-    }
 }
 
 /// One error that names every source and why it failed.
@@ -381,7 +374,12 @@ mod tests {
             fake("first", &["1"], None),
             fake("second", &["1"], None),
         ]);
-        let s = a.resolve_for_anime(&show("Frieren", 1)).await.unwrap();
+        let target = show("Frieren", 1);
+        let list = a.episodes_for(&target).await.unwrap();
+        let s = a
+            .streams_with_fallback(&target, list.provider, &list.episodes[0])
+            .await
+            .unwrap();
         assert_eq!((s.source, s.failed.len()), ("first", 0));
     }
 

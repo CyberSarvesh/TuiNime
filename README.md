@@ -206,7 +206,7 @@ cargo install --path .   # or install the tuinime command
 | <kbd>←</kbd><kbd>→</kbd> / <kbd>h</kbd><kbd>l</kbd> | move along a row |
 | <kbd>↑</kbd><kbd>↓</kbd> / <kbd>k</kbd><kbd>j</kbd> | switch rows |
 | <kbd>Enter</kbd> | open details |
-| <kbd>p</kbd> | play episode 1 |
+| <kbd>p</kbd> | play, or carry on where you stopped |
 | <kbd>/</kbd> | search |
 | <kbd>t</kbd> | next theme |
 | <kbd>q</kbd> | quit |
@@ -242,6 +242,10 @@ cargo install --path .   # or install the tuinime command
 </table>
 
 **Anywhere:** <kbd>?</kbd> help · <kbd>Ctrl</kbd>+<kbd>C</kbd> quit · mouse click selects, click again opens/plays · wheel scrolls. While mpv plays, <kbd>Esc</kbd> stops it.
+
+**Where you stopped:** a show reopens on the episode you were watching (`▸`) and playing it carries on from the same second. An episode counts as watched once 90% has played, even if you skip the ending, and is dimmed in the list. Stopping within the first 30 seconds starts it over next time.
+
+**Next episode:** when an episode plays to its end, the next one starts after 5 seconds. <kbd>Enter</kbd> starts it at once, any other key cancels.
 
 ## 📖 Manga
 
@@ -312,7 +316,7 @@ Sources are plain Rust modules under [`src/backend/providers/`](src/backend/prov
 
 | what | where |
 |---|---|
-| Settings & history (theme, sub/dub, recent searches, continue watching) | `<config dir>/tuinime/state.json` — e.g. `%APPDATA%\tuinime\state.json` on Windows |
+| Settings & history (theme, sub/dub, recent searches, continue watching, where you stopped) | `<config dir>/tuinime/state.json` — e.g. `%APPDATA%\tuinime\state.json` on Windows |
 | Log file (nothing is ever printed over the UI) | `<cache dir>/tuinime/tuinime.log` |
 | Poster cache | `<cache dir>/tuinime/posters/` |
 
@@ -355,7 +359,7 @@ src/
 ├── main.rs                  terminal setup, event loop, log file
 ├── backend/                 everything that talks to the network
 │   ├── cache.rs             poster download + disk cache
-│   ├── player.rs            mpv process (Referer, subtitles, IPC)
+│   ├── player.rs            mpv process (Referer, subtitles, playback position)
 │   └── providers/
 │       ├── anilist.rs       metadata: trending, seasonal, search
 │       ├── aggregator.rs    title matching + cross-source fallback

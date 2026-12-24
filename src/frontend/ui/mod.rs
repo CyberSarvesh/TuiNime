@@ -66,6 +66,9 @@ pub fn render(f: &mut Frame, app: &App) {
     if app.view == AppView::Player {
         screens::player::render(f, app, body, t);
     }
+    if let Some(next) = &app.next_up {
+        screens::player::render_next_up(f, next, body, t);
+    }
     if app.show_help {
         let manga = app.manga_mode || matches!(app.view, AppView::Manga | AppView::Reader);
         screens::help::render(f, body, t, manga, app.posters.draws_images());

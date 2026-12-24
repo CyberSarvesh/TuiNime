@@ -1,13 +1,15 @@
 mod manga;
+mod watch;
 pub use manga::{Chapters, MangaLine, MangaState, PageImage, PageKey, ReaderState};
+pub use watch::{clock, NextUp, Wanted};
 
 use std::collections::{BTreeSet, HashMap};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use crate::backend::{Anime, Exit, MiruBackend};
-use crate::frontend::persist::{self, Bookmark, Saved};
+use crate::backend::{Anime, MiruBackend};
+use crate::frontend::persist::{self, Bookmark, Saved, Stopped};
 use crate::frontend::services::{self, BgEvent};
 use crate::frontend::theme::Theme;
 use crate::frontend::ui::carousel::CarouselState;
@@ -54,6 +56,13 @@ pub struct App {
     pub hits: Hits,
     /// Show whose streams are being looked up, so repeated `p` presses don't stack requests.
     resolving: Option<String>,
+    playing: Option<watch::Playing>,
+    /// The episode about to start by itself.
+    pub next_up: Option<NextUp>,
+    /// Where watching stopped, by anime id.
+    pub watching: HashMap<String, Stopped>,
+    /// Episodes watched to the end, by anime id.
+    watched: HashMap<String, BTreeSet<String>>,
     /// Browsing manga rather than anime.
     pub manga_mode: bool,
     /// The other mode's rows and row cursor.
@@ -121,6 +130,10 @@ impl App {
             show_help: false,
             hits: Hits::default(),
             resolving: None,
+            playing: None,
+            next_up: None,
+            watching: HashMap::new(),
+            watched: HashMap::new(),
             manga_mode: false,
             shelved,
             shelved_row: ROW_TRENDING,
@@ -152,6 +165,8 @@ impl App {
             row.set_items(saved.continue_watching);
         }
         self.shelved[ROW_CONTINUE].set_items(saved.continue_reading);
+        self.watching = saved.watching;
+        self.watched = saved.watched;
         self.reading = saved.reading;
         self.read = saved.read;
         self.two_pages = !saved.single_page;
@@ -173,6 +188,8 @@ impl App {
         let saved = Saved {
             manga_mode: self.manga_mode,
             continue_reading: manga_rows[ROW_CONTINUE].items.clone(),
+            watching: self.watching.clone(),
+            watched: self.watched.clone(),
             reading: self.reading.clone(),
             read: self.read.clone(),
             single_page: !self.two_pages,
@@ -287,58 +304,10 @@ impl App {
                         Episodes::Failed(short(&e))
                     }
                 };
+                self.select_resume_point(&anime_id);
             }
-            BgEvent::Resolved {
-                anime,
-                episode,
-                result,
-            } => {
-                self.resolving = None;
-                let title = match &episode {
-                    Some(ep) => format!("{} — episode {ep}", anime.title),
-                    None => anime.title.clone(),
-                };
-                match result {
-                    Ok(streams) if !streams.sources.is_empty() => {
-                        // sources arrive sorted best-quality first
-                        match self
-                            .backend
-                            .player_mut()
-                            .play(&streams.sources[0], &title)
-                            .await
-                        {
-                            Ok(()) => {
-                                if self.view != AppView::Player {
-                                    self.player_return = self.view;
-                                }
-                                self.view = AppView::Player;
-                                self.now_playing = Some(title.clone());
-                                self.status = Status::info(match streams.failed.as_slice() {
-                                    [] => format!("playing {title} · {}", streams.source),
-                                    failed => format!(
-                                        "playing {title} · {} ({} didn't work)",
-                                        streams.source,
-                                        failed.join(", ")
-                                    ),
-                                });
-                                self.add_continue_watching(anime);
-                            }
-                            Err(e) => {
-                                self.status = Status::error(format!(
-                                    "mpv failed: {}",
-                                    short(&format!("{e:#}"))
-                                ))
-                            }
-                        }
-                    }
-                    Ok(_) => {
-                        self.status = Status::error(format!("no streams found for {}", anime.title))
-                    }
-                    Err(e) => {
-                        self.status = Status::error(format!("couldn't get streams: {}", short(&e)))
-                    }
-                }
-            }
+            BgEvent::Listed { anime, result } => self.on_listed(anime, result),
+            BgEvent::Resolved { wanted, result } => self.on_resolved(wanted, result).await,
         }
     }
 
@@ -356,6 +325,10 @@ impl App {
     pub async fn on_key(&mut self, key: KeyEvent) {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.running = false;
+            return;
+        }
+        if self.next_up.is_some() {
+            self.on_key_next_up(key);
             return;
         }
         if self.show_help {
@@ -505,23 +478,20 @@ impl App {
             self.status = Status::error("no episodes to play yet");
             return;
         };
-        let Some(ep) = list.episodes.get(d.selected).cloned() else {
-            return;
-        };
-        if let Some(t) = &self.resolving {
-            self.status = Status::busy(format!("still looking up streams for {t}…"));
+        if d.selected >= list.episodes.len() {
             return;
         }
-        let label = format!("{} episode {}", d.anime.title, ep.label);
-        self.status = Status::busy(format!("looking up streams for {label}…"));
-        self.resolving = Some(label);
-        services::spawn_play_episode(
-            self.backend.catalog(),
-            self.bg_tx.clone(),
-            d.anime.clone(),
-            list.provider,
-            ep,
-        );
+        let start = match self.resume_point(&d.anime.id, list) {
+            Some((index, seconds)) if index == d.selected => seconds,
+            _ => 0,
+        };
+        self.look_up(Wanted {
+            anime: d.anime.clone(),
+            list: list.clone(),
+            index: d.selected,
+            start,
+            fullscreen: false,
+        });
     }
 
     fn on_key_search(&mut self, key: KeyEvent) {
@@ -606,15 +576,17 @@ impl App {
     async fn on_key_player(&mut self, key: KeyEvent) {
         if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
             let _ = self.backend.player_mut().stop().await;
-            self.now_playing = None;
-            self.view = self.player_return;
-            self.status = Status::info("stopped");
+            self.on_playback_over(None);
         }
     }
 
     pub async fn on_mouse(&mut self, event: MouseEvent) {
         use crossterm::event::{MouseButton, MouseEventKind};
-        if self.show_help || self.manga_pick.is_some() || self.view == AppView::Player {
+        if self.show_help
+            || self.next_up.is_some()
+            || self.manga_pick.is_some()
+            || self.view == AppView::Player
+        {
             return;
         }
         match event.kind {
@@ -707,16 +679,10 @@ impl App {
             if self.view == AppView::Reader {
                 self.on_reader_closed(exit);
             } else if self.view == AppView::Player {
-                self.view = self.player_return;
-                self.status = match exit {
-                    Exit::Finished => Status::info("playback finished"),
-                    Exit::Failed(code) => {
-                        Status::error(format!("mpv couldn't play it (exit code {code})"))
-                    }
-                };
+                self.on_playback_over(Some(exit));
             }
-            self.now_playing = None;
         }
+        self.tick_playback();
     }
 
     fn scroll(&mut self, right: bool) {
@@ -794,9 +760,9 @@ impl App {
             self.status = Status::busy(format!("still looking up streams for {t}…"));
             return;
         }
-        self.status = Status::busy(format!("looking up streams for {}…", anime.title));
+        self.status = Status::busy(format!("looking up episodes of {}…", anime.title));
         self.resolving = Some(anime.title.clone());
-        services::spawn_resolve(self.backend.catalog(), self.bg_tx.clone(), anime);
+        services::spawn_list(self.backend.catalog(), self.bg_tx.clone(), anime);
     }
 }
 

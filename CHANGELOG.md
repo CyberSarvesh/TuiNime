@@ -8,6 +8,8 @@ Planned as 0.2.0.
 
 ### Added
 
+- Shows remember the episode and the second you stopped at, and carry on from there. Watched episodes are dimmed.
+- The next episode starts by itself after a 5 second countdown you can cancel.
 - Manga mode: browse and search manga, switched with <kbd>Tab</kbd>.
 - A show's page says how many chapters of its manga can be read; <kbd>m</kbd> opens it.
 - A built-in reader with scrolling, zoom, two pages side by side and resume.
@@ -19,6 +21,7 @@ Planned as 0.2.0.
 
 ### Changed
 
+- <kbd>p</kbd> on browse carries on with a show you have started instead of playing episode 1.
 - Browse shows much bigger posters without boxes around them. Rows that don't fit are named at the bottom.
 - The details and manga pages have a bigger cover with the year, score and genres under it, and the episode or chapter box is only as tall as it needs to be.
 

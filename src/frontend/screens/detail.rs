@@ -9,9 +9,9 @@ use ratatui::{
 };
 
 use crate::backend::Anime;
-use crate::frontend::app::{App, Chapters, MangaLine};
+use crate::frontend::app::{clock, App, Chapters, MangaLine};
 use crate::frontend::layout;
-use crate::frontend::state::{add_hit, spinner_frame, DetailState, Episodes, HitTarget, Hits};
+use crate::frontend::state::{add_hit, spinner_frame, DetailState, Episodes, HitTarget};
 use crate::frontend::theme::Theme;
 use crate::frontend::widgets::info;
 
@@ -109,7 +109,7 @@ fn render_info(
         height: eps_h,
         ..rest
     };
-    render_episodes(f, d, eps_area, app.dub, app.tick, &app.hits, t);
+    render_episodes(f, d, eps_area, app, t);
 }
 
 /// What to say about the show's manga; nothing when it has none.
@@ -215,22 +215,26 @@ fn listed_as(d: &DetailState) -> String {
     }
 }
 
-fn render_episodes(
-    f: &mut Frame,
-    d: &DetailState,
-    area: Rect,
-    dub: bool,
-    tick: u64,
-    hits: &Hits,
-    t: Theme,
-) {
+fn render_episodes(f: &mut Frame, d: &DetailState, area: Rect, app: &App, t: Theme) {
+    let (dub, tick, hits) = (app.dub, app.tick, &app.hits);
     if area.height < 3 {
         return;
     }
     let lang = if dub { "dub" } else { "sub" };
     let count = d.episode_count();
     let title = match &d.episodes {
-        Episodes::Loaded(_) => format!(" episodes · {lang} · {count} "),
+        Episodes::Loaded(list) => {
+            let watched = list
+                .episodes
+                .iter()
+                .filter(|e| app.is_watched(&d.anime.id, &e.label))
+                .count();
+            let watched = match watched {
+                0 => String::new(),
+                n => format!("· {n} watched "),
+            };
+            format!(" episodes · {lang} · {count} {watched}")
+        }
         _ => format!(" episodes · {lang} "),
     };
     let block = Block::default()
@@ -302,6 +306,7 @@ fn render_episodes(
         Episodes::Loaded(list) => list,
     };
 
+    let resume = app.resume_point(&d.anime.id, list);
     let cols = grid_cols(area.width);
     d.grid_cols.set(cols);
     // last line shows which episode is highlighted
@@ -317,14 +322,26 @@ fn render_episodes(
             .iter()
             .enumerate()
             .map(|(i, ep)| {
-                let label = format!("{:^w$}", ep.label, w = EP_CELL_W as usize - 1);
+                let here = resume.is_some_and(|(at, _)| at == start + i);
+                let name = if here {
+                    format!("▸ {}", ep.label)
+                } else {
+                    ep.label.clone()
+                };
+                let label = format!("{name:^w$}", w = EP_CELL_W as usize - 1);
                 let style = if start + i == d.selected {
                     Style::default()
                         .fg(t.bg)
                         .bg(t.accent)
                         .add_modifier(Modifier::BOLD)
+                } else if here {
+                    Style::default()
+                        .fg(t.accent_green)
+                        .add_modifier(Modifier::BOLD)
+                } else if app.is_watched(&d.anime.id, &ep.label) {
+                    Style::default().fg(t.text_muted)
                 } else {
-                    Style::default().fg(t.text_dim)
+                    Style::default().fg(t.text)
                 };
                 Span::styled(format!("{label} "), style)
             })
@@ -359,6 +376,12 @@ fn render_episodes(
         } else {
             ""
         };
+        let from = match resume {
+            Some((at, seconds)) if at == d.selected && seconds > 0 => {
+                format!(" from {}", clock(seconds))
+            }
+            _ => String::new(),
+        };
         let status = Line::from(vec![
             Span::styled(
                 format!("▶ episode {}", ep.label),
@@ -367,7 +390,7 @@ fn render_episodes(
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!("  ·  ⏎ to play{more}"),
+                format!("  ·  ⏎ to play{from}{more}"),
                 Style::default().fg(t.text_muted),
             ),
         ]);

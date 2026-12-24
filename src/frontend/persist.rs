@@ -22,6 +22,10 @@ pub struct Saved {
     pub dub: bool,
     pub recent_searches: Vec<String>,
     pub continue_watching: Vec<Anime>,
+    /// Where watching stopped, by anime id.
+    pub watching: HashMap<String, Stopped>,
+    /// Episodes watched to the end, by anime id.
+    pub watched: HashMap<String, BTreeSet<String>>,
     /// Browsing manga rather than anime.
     pub manga_mode: bool,
     pub continue_reading: Vec<Anime>,
@@ -38,6 +42,15 @@ pub struct Saved {
 pub struct Bookmark {
     pub chapter: String,
     pub page: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stopped {
+    /// The source's own episode label, e.g. "12.5".
+    pub episode: String,
+    /// 0 when it was watched to the end or barely started.
+    pub seconds: u64,
 }
 
 /// `<config dir>/tuinime/state.json` (e.g. `%APPDATA%\tuinime\state.json` on Windows).
@@ -87,6 +100,15 @@ mod tests {
             dub: true,
             recent_searches: vec!["frieren".into()],
             continue_watching: vec![anime("Frieren")],
+            watching: [(
+                "2".to_string(),
+                Stopped {
+                    episode: "12.5".into(),
+                    seconds: 754,
+                },
+            )]
+            .into(),
+            watched: [("2".to_string(), ["12".to_string()].into())].into(),
             manga_mode: true,
             continue_reading: vec![anime("Frieren manga")],
             reading: [(
