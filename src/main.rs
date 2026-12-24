@@ -55,6 +55,7 @@ async fn main() -> Result<()> {
         // OS signal path — true instant, even if EventStream is stuck in a blocking decode
         _ = tokio::signal::ctrl_c() => {
             app.backend.player_mut().kill_now();
+            app.save_place();
             force_restore(&mut terminal);
             std::process::exit(130);
         }
@@ -137,6 +138,7 @@ where
             app.show_help,
             app.manga_mode,
             app.manga_pick.is_some(),
+            app.next_up.is_some(),
             app.generation,
         );
         // Scrolling a Sixel page erases its area and draws it again. A synchronized update makes
@@ -160,6 +162,7 @@ where
         let ev = tokio::select! {
             _ = tokio::signal::ctrl_c() => {
                 app.backend.player_mut().kill_now();
+            app.save_place();
                 force_restore(terminal);
                 std::process::exit(130);
             }
@@ -175,6 +178,7 @@ where
                 // failsafe: Ctrl+C must never wait on anything — exit before any await.
                 // `exit` skips destructors, so mpv has to be killed by hand.
                 app.backend.player_mut().kill_now();
+                app.save_place();
                 force_restore(terminal);
                 std::process::exit(130);
             }

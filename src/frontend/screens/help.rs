@@ -19,7 +19,7 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("← → / h l", "move along a row"),
             ("↑ ↓ / k j", "switch rows"),
             ("enter", "open details"),
-            ("p", "play episode 1"),
+            ("p", "play, or carry on where you stopped"),
             ("/", "search"),
             ("tab", "switch anime ↔ manga"),
             ("t", "next theme"),

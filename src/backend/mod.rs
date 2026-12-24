@@ -67,6 +67,11 @@ impl MiruBackend {
     pub fn catalog(&self) -> Catalog {
         self.catalog.clone()
     }
+
+    pub fn player(&self) -> &MpvPlayer {
+        &self.player
+    }
+
     pub fn player_mut(&mut self) -> &mut MpvPlayer {
         &mut self.player
     }
@@ -102,10 +107,6 @@ impl Catalog {
         let res = self.aggregator.search(q, limit).await?;
         self.warm(&res);
         Ok(res)
-    }
-
-    pub async fn resolve(&self, anime: &Anime) -> Result<Streams> {
-        self.aggregator.resolve_for_anime(anime).await
     }
 
     pub async fn episodes(&self, anime: &Anime) -> Result<EpisodeList> {

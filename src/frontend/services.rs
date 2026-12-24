@@ -10,8 +10,8 @@ use ratatui_image::{picker::Picker, sliced::SlicedProtocol, FilterType, Resize};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::manga::{Chapter, ChapterList, PageRef, Pages};
-use crate::backend::{Anime, Catalog, Episode, EpisodeList, Streams};
-use crate::frontend::app::{PageImage, PageKey};
+use crate::backend::{Anime, Catalog, EpisodeList, Streams};
+use crate::frontend::app::{PageImage, PageKey, Wanted};
 
 /// Results delivered from background tasks to `App::on_background`.
 pub enum BgEvent {
@@ -30,10 +30,14 @@ pub enum BgEvent {
         dub: bool,
         result: Result<EpisodeList, String>,
     },
-    /// Streams for `anime` (and which episode, when one was picked) are ready to play.
-    Resolved {
+    /// The episodes of a show to play right away.
+    Listed {
         anime: Anime,
-        episode: Option<String>,
+        result: Result<EpisodeList, String>,
+    },
+    /// Streams for an episode are ready to play.
+    Resolved {
+        wanted: Wanted,
         result: Result<Streams, String>,
     },
     /// One of the manga browse rows.
@@ -102,15 +106,11 @@ pub fn spawn_search(
     });
 }
 
-/// Streams for episode 1 (what `p` plays from browse).
-pub fn spawn_resolve(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Anime) {
+/// Episode list of a show to play right away (`p` on browse).
+pub fn spawn_list(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Anime) {
     tokio::spawn(async move {
-        let result = catalog.resolve(&anime).await.map_err(|e| format!("{e:#}"));
-        let _ = tx.send(BgEvent::Resolved {
-            anime,
-            episode: None,
-            result,
-        });
+        let result = catalog.episodes(&anime).await.map_err(|e| format!("{e:#}"));
+        let _ = tx.send(BgEvent::Listed { anime, result });
     });
 }
 
@@ -127,23 +127,14 @@ pub fn spawn_episodes(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Ani
 }
 
 /// Streams for one chosen episode.
-pub fn spawn_play_episode(
-    catalog: Catalog,
-    tx: UnboundedSender<BgEvent>,
-    anime: Anime,
-    provider: usize,
-    episode: Episode,
-) {
+pub fn spawn_streams(catalog: Catalog, tx: UnboundedSender<BgEvent>, wanted: Wanted) {
     tokio::spawn(async move {
+        let episode = &wanted.list.episodes[wanted.index];
         let result = catalog
-            .streams(&anime, provider, &episode)
+            .streams(&wanted.anime, wanted.list.provider, episode)
             .await
             .map_err(|e| format!("{e:#}"));
-        let _ = tx.send(BgEvent::Resolved {
-            anime,
-            episode: Some(episode.label),
-            result,
-        });
+        let _ = tx.send(BgEvent::Resolved { wanted, result });
     });
 }
 

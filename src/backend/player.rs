@@ -1,15 +1,14 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Child;
+use tokio::task::JoinHandle;
 
 use super::providers::traits::StreamSource;
 
-/// Thin wrapper around an `mpv` child process with optional IPC socket.
-///
-/// Uses `tokio::process::Command` so spawning never blocks the TUI.
-/// When `mpv` is not installed the error is surfaced as status text rather
-/// than panicking.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
     Finished,
@@ -17,9 +16,107 @@ pub enum Exit {
     Failed(i32),
 }
 
+/// How far mpv got in the episode it last played, as mpv itself reports it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Progress {
+    /// Seconds from the start; the last known value once playback is over.
+    pub position: Option<f64>,
+    pub duration: Option<f64>,
+    /// Whether it ran to the end of the stream (`true`) or was closed. `None` while playing.
+    pub ended: Option<bool>,
+    pub fullscreen: bool,
+}
+
+impl Progress {
+    /// Far enough to count as watched: only the ending is left.
+    pub fn watched(&self) -> bool {
+        matches!((self.position, self.duration), (Some(p), Some(d)) if d > 0.0 && p >= d * 0.9)
+    }
+
+    /// Played to its end. mpv also reports a dropped connection as the end of the stream, so
+    /// that alone isn't enough.
+    pub fn finished(&self) -> bool {
+        self.ended == Some(true) && self.watched()
+    }
+
+    /// Take in one line from mpv's control channel.
+    fn update(&mut self, line: &str) {
+        let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
+            return;
+        };
+        let data = &msg["data"];
+        match (msg["event"].as_str(), msg["name"].as_str()) {
+            // empty while loading and after the end: keep what was known
+            (Some("property-change"), Some("time-pos")) if data.is_number() => {
+                self.position = data.as_f64()
+            }
+            (Some("property-change"), Some("duration")) if data.is_number() => {
+                self.duration = data.as_f64()
+            }
+            (Some("property-change"), Some("fullscreen")) => {
+                self.fullscreen = data.as_bool().unwrap_or(self.fullscreen)
+            }
+            (Some("end-file"), _) => match msg["reason"].as_str() {
+                Some("eof") => self.ended = Some(true),
+                Some("redirect") => {} // the real stream follows
+                _ => self.ended = Some(false),
+            },
+            _ => {}
+        }
+    }
+}
+
+const FOLLOW: &[u8] = br#"{"command":["observe_property",1,"time-pos"]}
+{"command":["observe_property",2,"duration"]}
+{"command":["observe_property",3,"fullscreen"]}
+"#;
+
+#[cfg(unix)]
+async fn open_ipc(path: &Path) -> std::io::Result<tokio::net::UnixStream> {
+    tokio::net::UnixStream::connect(path).await
+}
+
+#[cfg(windows)]
+async fn open_ipc(
+    path: &Path,
+) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    tokio::net::windows::named_pipe::ClientOptions::new().open(path)
+}
+
+/// Keep `progress` up to date until mpv closes the channel.
+async fn follow(path: PathBuf, progress: Arc<Mutex<Progress>>) -> std::io::Result<()> {
+    // mpv needs a moment before it listens
+    let mut tries = 0;
+    let mut stream = loop {
+        match open_ipc(&path).await {
+            Ok(stream) => break stream,
+            Err(e) if tries >= 200 => return Err(e),
+            Err(_) => tries += 1,
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    stream.write_all(FOLLOW).await?;
+    let mut lines = BufReader::new(stream).lines();
+    while let Some(line) = lines.next_line().await? {
+        if let Ok(mut p) = progress.lock() {
+            p.update(&line);
+        }
+    }
+    Ok(())
+}
+
+/// Thin wrapper around an `mpv` child process, followed over its IPC channel while it plays an
+/// episode.
+///
+/// Uses `tokio::process::Command` so spawning never blocks the TUI.
+/// When `mpv` is not installed the error is surfaced as status text rather
+/// than panicking.
 pub struct MpvPlayer {
     child: Option<Child>,
     ipc_path: Option<PathBuf>,
+    /// A fresh one per episode, so a late message about the last one can't touch the next.
+    progress: Arc<Mutex<Progress>>,
+    follower: Option<JoinHandle<()>>,
     program: String,
 }
 
@@ -48,6 +145,8 @@ impl MpvPlayer {
             program: "mpv".to_string(),
             child: None,
             ipc_path: None,
+            progress: Arc::default(),
+            follower: None,
         }
     }
 
@@ -63,13 +162,27 @@ impl MpvPlayer {
 
     /// Build mpv's arguments for a source, passing along any HTTP headers the CDN needs
     /// (most stream hosts reject requests without the right `Referer`).
-    fn args_for(source: &StreamSource, title: &str, ipc_path: &std::path::Path) -> Vec<String> {
+    fn args_for(
+        source: &StreamSource,
+        title: &str,
+        ipc_path: &Path,
+        start: u64,
+        fullscreen: bool,
+    ) -> Vec<String> {
         let mut args = vec![
             format!("--force-media-title={title}"),
             format!("--title=tuinime — {title}"),
             "--force-window=immediate".to_string(),
             format!("--input-ipc-server={}", ipc_path.display()),
+            // the end of the episode has to close mpv for the next one to follow
+            "--keep-open=no".to_string(),
         ];
+        if start > 0 {
+            args.push(format!("--start={start}"));
+        }
+        if fullscreen {
+            args.push("--fullscreen=yes".to_string());
+        }
         if let Some(headers) = &source.headers {
             let mut extra = Vec::new();
             for (k, v) in headers {
@@ -126,10 +239,21 @@ impl MpvPlayer {
     /// Show downloaded manga pages in mpv. Stops any existing playback first.
     pub async fn read(&mut self, pages: &[PathBuf], start: usize, title: &str) -> Result<()> {
         self.stop().await?;
+        self.progress = Arc::default();
         let dir = std::env::temp_dir().join(format!("tuinime-read-{}", std::process::id()));
         let args = Self::reading_args(&dir, pages, start, title)?;
         self.child = Some(self.spawn(args)?);
         Ok(())
+    }
+
+    /// How far the episode is, or was when it closed.
+    pub fn progress(&self) -> Progress {
+        self.progress.lock().map(|p| *p).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn set_progress(&mut self, progress: Progress) {
+        *self.progress.lock().unwrap() = progress;
     }
 
     #[cfg(test)]
@@ -148,14 +272,38 @@ impl MpvPlayer {
             .context("failed to spawn mpv — is it installed and on PATH? (https://mpv.io/install/)")
     }
 
-    /// Spawn mpv to play `source`. Stops any existing playback first.
-    pub async fn play(&mut self, source: &StreamSource, title: &str) -> Result<()> {
+    /// Spawn mpv to play `source` from second `start`. Stops any existing playback first.
+    pub async fn play(
+        &mut self,
+        source: &StreamSource,
+        title: &str,
+        start: u64,
+        fullscreen: bool,
+    ) -> Result<()> {
         self.stop().await?;
 
         let ipc_path = Self::new_ipc_path();
-        self.child = Some(self.spawn(Self::args_for(source, title, &ipc_path))?);
+        let args = Self::args_for(source, title, &ipc_path, start, fullscreen);
+        self.child = Some(self.spawn(args)?);
+        self.progress = Arc::default();
+        let following = follow(ipc_path.clone(), self.progress.clone());
+        self.follower = Some(tokio::spawn(async move {
+            if let Err(e) = following.await {
+                tracing::warn!("lost track of mpv: {e}");
+            }
+        }));
         self.ipc_path = Some(ipc_path);
         Ok(())
+    }
+
+    /// mpv is gone: let the follower read its last words, then drop it.
+    async fn end_follower(&mut self) {
+        if let Some(mut follower) = self.follower.take() {
+            let wait = Duration::from_millis(300);
+            if tokio::time::timeout(wait, &mut follower).await.is_err() {
+                follower.abort();
+            }
+        }
     }
 
     async fn cleanup_ipc(&mut self) {
@@ -173,6 +321,7 @@ impl MpvPlayer {
             let _ = child.kill().await;
             let _ = child.wait().await;
         }
+        self.end_follower().await;
         self.cleanup_ipc().await;
         Ok(())
     }
@@ -189,6 +338,7 @@ impl MpvPlayer {
         if let Some(child) = self.child.as_mut() {
             if let Some(status) = child.try_wait()? {
                 self.child = None;
+                self.end_follower().await;
                 self.cleanup_ipc().await;
                 // mpv exits 0 after playing or quitting and 4 when interrupted; a signal
                 // (no code) is also someone closing it on purpose
@@ -200,22 +350,6 @@ impl MpvPlayer {
             }
         }
         Ok(None)
-    }
-
-    /// Send a JSON IPC command to mpv if the socket/pipe exists (best-effort).
-    #[allow(dead_code)]
-    pub async fn send_ipc(&self, json_cmd: &str) -> Result<()> {
-        use tokio::io::AsyncWriteExt;
-        let Some(path) = &self.ipc_path else {
-            return Ok(());
-        };
-        #[cfg(unix)]
-        let mut stream = tokio::net::UnixStream::connect(path).await?;
-        #[cfg(windows)]
-        let mut stream = tokio::net::windows::named_pipe::ClientOptions::new().open(path)?;
-        stream.write_all(json_cmd.as_bytes()).await?;
-        stream.write_all(b"\n").await?;
-        Ok(())
     }
 }
 
@@ -245,11 +379,47 @@ mod tests {
             is_m3u8: true,
             subtitles: vec!["https://cdn.example/en.vtt".into()],
         };
-        let args = MpvPlayer::args_for(&src, "Show", std::path::Path::new("ipc"));
+        let args = MpvPlayer::args_for(&src, "Show", Path::new("ipc"), 0, false);
         assert!(args.contains(&"--referrer=https://allanime.to".to_string()));
         assert!(args.contains(&"--http-header-fields=X-Key: a\\,b".to_string()));
         assert!(args.contains(&"--sub-file=https://cdn.example/en.vtt".to_string()));
         assert_eq!(args.last().unwrap(), "https://cdn.example/ep1.m3u8");
+        assert!(!args.iter().any(|a| a.starts_with("--start")));
+        let args = MpvPlayer::args_for(&src, "Show", Path::new("ipc"), 754, true);
+        assert!(args.contains(&"--start=754".to_string()));
+        assert!(args.contains(&"--fullscreen=yes".to_string()));
+    }
+
+    /// Lines as mpv 0.4x sends them.
+    #[test]
+    fn progress_follows_mpvs_messages() {
+        let mut p = Progress::default();
+        for line in [
+            r#"{"request_id":0,"error":"success"}"#,
+            r#"{"event":"property-change","id":1,"name":"time-pos"}"#,
+            r#"{"event":"property-change","id":3,"name":"fullscreen","data":true}"#,
+            r#"{"event":"property-change","id":2,"name":"duration","data":1400.5}"#,
+            r#"{"event":"property-change","id":1,"name":"time-pos","data":700.25}"#,
+            "not json",
+        ] {
+            p.update(line);
+        }
+        assert_eq!((p.position, p.duration), (Some(700.25), Some(1400.5)));
+        assert!(p.fullscreen && p.ended.is_none() && !p.watched());
+
+        // a dropped connection: the end, but nowhere near the end of the episode
+        let mut dropped = p;
+        dropped.update(r#"{"event":"end-file","reason":"eof","playlist_entry_id":1}"#);
+        assert!(dropped.ended == Some(true) && !dropped.finished());
+
+        p.update(r#"{"event":"property-change","id":1,"name":"time-pos","data":1399.9}"#);
+        let mut closed = p;
+        closed.update(r#"{"event":"end-file","reason":"quit","playlist_entry_id":1}"#);
+        assert!(closed.watched() && !closed.finished());
+        p.update(r#"{"event":"property-change","id":1,"name":"time-pos"}"#);
+        p.update(r#"{"event":"end-file","reason":"eof","playlist_entry_id":1}"#);
+        assert!(p.finished());
+        assert_eq!(p.position, Some(1399.9));
     }
 
     /// A stand-in for mpv: a shell running `script`.
@@ -266,8 +436,7 @@ mod tests {
             .unwrap();
         MpvPlayer {
             child: Some(child),
-            ipc_path: None,
-            program: "mpv".to_string(),
+            ..MpvPlayer::new()
         }
     }
 
