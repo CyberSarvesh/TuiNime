@@ -133,6 +133,7 @@ fn render_rows(f: &mut Frame, app: &App, area: Rect, t: Theme) {
         let style = RowStyle {
             focused: app.active_carousel == row && app.view == AppView::Browse,
             spinner: spinner_frame(app.tick),
+            new: &|id| app.new_count(id),
         };
         for (rect, index) in carousel::render(
             f,

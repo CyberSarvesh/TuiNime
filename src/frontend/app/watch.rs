@@ -115,6 +115,7 @@ impl App {
         self.resolving = None;
         match result {
             Ok(list) if !list.episodes.is_empty() => {
+                self.saw_episodes(&anime.id, &list);
                 let (index, start) = self.resume_point(&anime.id, &list).unwrap_or((0, 0));
                 self.look_up(Wanted {
                     anime,

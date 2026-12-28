@@ -9,7 +9,7 @@ use manga::{Chapter, ChapterList, MangaLibrary, PageRef, PageStore, Pages};
 pub use player::{Exit, MpvPlayer};
 pub use providers::aggregator::{EpisodeList, ProviderAggregator, Streams};
 pub use providers::allanime::AllAnimeProvider;
-pub use providers::anilist::AniListClient;
+pub use providers::anilist::{Aired, AniListClient};
 pub use providers::hianime::HiAnimeProvider;
 pub use providers::scraper::ScraperProvider;
 pub use providers::traits::{Anime, Episode};
@@ -123,6 +123,11 @@ impl Catalog {
         self.aggregator
             .streams_with_fallback(anime, provider, episode)
             .await
+    }
+
+    /// How many episodes of these shows (AniList ids) are out.
+    pub async fn aired(&self, ids: &[i64]) -> Result<Vec<Aired>> {
+        self.anilist.aired(ids).await
     }
 
     // --- manga ---

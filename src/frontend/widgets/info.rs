@@ -3,7 +3,8 @@
 
 use ratatui::{
     layout::Rect,
-    text::{Line, Text},
+    style::{Modifier, Style},
+    text::{Line, Span, Text},
     widgets::{Paragraph, Wrap},
     Frame,
 };
@@ -16,6 +17,21 @@ use crate::frontend::widgets::meta;
 
 /// Covers are about 230 pixels wide, so a wider column would only show a blurry one.
 const MAX_COVER_W: u16 = 32;
+
+/// The title, and whether it is on my list.
+pub fn title_line(app: &App, anime: &Anime, t: Theme) -> Line<'static> {
+    let mut line = Line::from(Span::styled(
+        anime.title.clone(),
+        Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+    ));
+    if app.is_listed(&anime.id) {
+        line.push_span(Span::styled(
+            "  ✓ in my list",
+            Style::default().fg(t.accent_green),
+        ));
+    }
+    line
+}
 
 /// Draw the cover with the year, score and genres under it. Returns the area left for the text
 /// and those facts again when the window is too narrow for a cover column.

@@ -170,6 +170,58 @@ impl Default for AniListClient {
     }
 }
 
+// --- My list ---
+
+/// How far a show has aired.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Aired {
+    pub id: String,
+    /// Episodes out so far, when AniList can tell.
+    pub out: Option<u32>,
+    pub status: Option<String>,
+    /// Episodes planned in all.
+    pub episodes: Option<u32>,
+}
+
+/// Most ids AniList takes in one page.
+const PAGE: usize = 50;
+
+impl AniListClient {
+    pub async fn aired(&self, ids: &[i64]) -> Result<Vec<Aired>> {
+        let q = "query ($ids: [Int], $perPage: Int) { Page(perPage: $perPage) { \
+                 media(id_in: $ids, type: ANIME) \
+                 { id status episodes nextAiringEpisode { episode } } } }";
+        let mut all = Vec::new();
+        for ids in ids.chunks(PAGE) {
+            let v = self
+                .query(q, json!({ "ids": ids, "perPage": PAGE }))
+                .await?;
+            let media = v["data"]["Page"]["media"].as_array();
+            all.extend(media.context("parse aired")?.iter().filter_map(parse_aired));
+        }
+        Ok(all)
+    }
+}
+
+fn parse_aired(m: &serde_json::Value) -> Option<Aired> {
+    let number = |v: &serde_json::Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+    let status = m["status"].as_str();
+    let episodes = number(&m["episodes"]);
+    let out = match (number(&m["nextAiringEpisode"]["episode"]), status) {
+        (Some(next), _) => Some(next.saturating_sub(1)),
+        (None, Some("FINISHED")) => episodes,
+        (None, Some("NOT_YET_RELEASED")) => Some(0),
+        // on a break without a date: `episodes` is what's planned, not what's out
+        _ => None,
+    };
+    Some(Aired {
+        id: m["id"].as_i64()?.to_string(),
+        out,
+        status: status.map(str::to_string),
+        episodes,
+    })
+}
+
 // --- Manga ---
 
 const MANGA_FIELDS: &str = "id type format title { romaji english native } description \
@@ -335,7 +387,7 @@ fn strip_html(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_related, strip_html};
+    use super::{parse_aired, parse_related, strip_html};
     use serde_json::json;
 
     #[test]
@@ -360,6 +412,36 @@ mod tests {
             .map(|m| m.id)
             .collect();
         assert_eq!(ids, ["4", "3", "1"]);
+    }
+
+    #[test]
+    fn aired_counts_what_is_out_not_what_is_planned() {
+        let out = |status: &str, episodes: Option<u32>, next: Option<u32>| {
+            let next = next.map(|n| json!({ "episode": n }));
+            let m = json!({ "id": 1, "status": status, "episodes": episodes,
+                "nextAiringEpisode": next });
+            parse_aired(&m).unwrap().out
+        };
+        assert_eq!(out("RELEASING", Some(24), Some(8)), Some(7));
+        assert_eq!(out("FINISHED", Some(24), None), Some(24));
+        assert_eq!(out("NOT_YET_RELEASED", Some(12), None), Some(0));
+        assert_eq!(out("RELEASING", Some(24), None), None);
+        assert_eq!(out("HIATUS", Some(24), None), None);
+    }
+
+    /// `cargo test live_aired -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs network"]
+    async fn live_aired() {
+        // more than one page of ids
+        let mut ids: Vec<i64> = (1..=60).collect();
+        ids.extend([21, 154587]);
+        let got = super::AniListClient::new().aired(&ids).await.unwrap();
+        println!("{} of {} ids", got.len(), ids.len());
+        let find = |id: &str| got.iter().find(|a| a.id == id).unwrap();
+        println!("{:?}", find("21"));
+        assert!(find("21").out.unwrap() > 1100);
+        assert_eq!(find("154587").out, Some(28));
     }
 
     #[test]

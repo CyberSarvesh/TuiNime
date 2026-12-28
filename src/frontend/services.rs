@@ -10,7 +10,7 @@ use ratatui_image::{picker::Picker, sliced::SlicedProtocol, FilterType, Resize};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::manga::{Chapter, ChapterList, PageRef, Pages};
-use crate::backend::{Anime, Catalog, EpisodeList, Streams};
+use crate::backend::{Aired, Anime, Catalog, EpisodeList, Streams};
 use crate::frontend::app::{PageImage, PageKey, Wanted};
 
 /// Results delivered from background tasks to `App::on_background`.
@@ -34,6 +34,13 @@ pub enum BgEvent {
     Listed {
         anime: Anime,
         result: Result<EpisodeList, String>,
+    },
+    /// How far the shows on my list have aired.
+    Aired(Vec<Aired>),
+    /// Chapters of a manga on my list, looked up in the background.
+    ListedChapters {
+        manga_id: String,
+        list: ChapterList,
     },
     /// Streams for an episode are ready to play.
     Resolved {
@@ -112,6 +119,34 @@ pub fn spawn_list(catalog: Catalog, tx: UnboundedSender<BgEvent>, anime: Anime) 
         let result = catalog.episodes(&anime).await.map_err(|e| format!("{e:#}"));
         let _ = tx.send(BgEvent::Listed { anime, result });
     });
+}
+
+/// Nothing on screen waits for these two, so a failure is only logged.
+pub fn spawn_aired(catalog: Catalog, tx: UnboundedSender<BgEvent>, ids: Vec<i64>) {
+    tokio::spawn(async move {
+        match catalog.aired(&ids).await {
+            Ok(aired) => drop(tx.send(BgEvent::Aired(aired))),
+            Err(e) => tracing::warn!("couldn't check my list: {e:#}"),
+        }
+    });
+}
+
+pub fn spawn_listed_chapters(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    manga: Vec<Anime>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        for m in manga {
+            match catalog.manga_chapters(&m).await {
+                Ok(list) => {
+                    let manga_id = m.id;
+                    let _ = tx.send(BgEvent::ListedChapters { manga_id, list });
+                }
+                Err(e) => tracing::warn!("couldn't check {}: {e:#}", m.title),
+            }
+        }
+    })
 }
 
 /// Episode list for the details screen.

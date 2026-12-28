@@ -112,12 +112,16 @@ fn view_name(v: AppView) -> &'static str {
 pub fn hints(v: AppView) -> &'static str {
     match v {
         AppView::Browse => {
-            "←→ move  ↑↓ rows  ⏎ details  p play  tab manga  / search  ? help  q quit"
+            "←→ move  ↑↓ rows  ⏎ details  p play  a my list  tab manga  / search  ? help  q quit"
         }
-        AppView::Detail => "←↑↓→ episode  ⏎ play  s sub/dub  [ ] scroll text  ? help  esc back",
+        AppView::Detail => {
+            "←↑↓→ episode  ⏎ play  s sub/dub  a my list  [ ] scroll text  ? help  esc back"
+        }
         AppView::Search => "type to search  ↑↓ pick  ⏎ open  esc clear/back  F1 help",
         AppView::Player => "esc stop  ? help",
-        AppView::Manga => "←↑↓→ chapter  0-9 go to  ⏎ read  [ ] scroll text  ? help  esc back",
+        AppView::Manga => {
+            "←↑↓→ chapter  0-9 go to  ⏎ read  a my list  [ ] scroll text  ? help  esc back"
+        }
         // only without images; otherwise the reader draws its own line
         AppView::Reader => "space/← next chapter  → previous  ⏎ reopen  ? help  esc close",
     }
@@ -145,7 +149,7 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let hint = if app.show_help {
         "esc close"
     } else if app.view == AppView::Browse && app.manga_mode {
-        "←→ move  ↑↓ rows  ⏎ open  tab anime  / search  ? help  q quit"
+        "←→ move  ↑↓ rows  ⏎ open  a my list  tab anime  / search  ? help  q quit"
     } else {
         hints(app.view)
     };
