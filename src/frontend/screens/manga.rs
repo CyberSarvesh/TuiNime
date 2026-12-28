@@ -33,10 +33,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     }
     let (right, facts) = info::cover_column(f, app, &m.manga, area, t);
 
-    let mut head = vec![Line::from(Span::styled(
-        m.manga.title.clone(),
-        Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-    ))];
+    let mut head = vec![info::title_line(app, &m.manga, t)];
     head.extend(facts);
     let head_h = (head.len() as u16).min(right.height);
     f.render_widget(

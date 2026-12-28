@@ -50,10 +50,7 @@ fn render_info(
     t: Theme,
 ) {
     let a = &d.anime;
-    let mut head = vec![Line::from(Span::styled(
-        a.title.clone(),
-        Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-    ))];
+    let mut head = vec![info::title_line(app, a, t)];
     head.extend(facts);
     if !a.alt_titles.is_empty() {
         let aka = a

@@ -12,7 +12,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, buffer::Buffer, style::Color, style::Modifier, Terminal};
 use serde_json::{json, Value};
 
-use crate::frontend::app::App;
+use crate::frontend::app::{App, ROW_SEASON, ROW_TRENDING};
 use crate::frontend::state::{Episodes, SearchResults};
 use crate::frontend::widgets::poster::PosterRenderer;
 
@@ -128,7 +128,7 @@ async fn record_demo() {
         rec.snap(&app, 120, None);
     }
     pump(&mut app, &mut rec, |a| {
-        !a.carousels[1].loading && !a.carousels[2].loading
+        !a.carousels[ROW_TRENDING].loading && !a.carousels[ROW_SEASON].loading
     })
     .await;
     let covers: Vec<String> = app

@@ -1,3 +1,4 @@
+mod list;
 mod manga;
 mod watch;
 pub use manga::{Chapters, MangaLine, MangaState, PageImage, PageKey, ReaderState};
@@ -9,7 +10,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::backend::{Anime, MiruBackend};
-use crate::frontend::persist::{self, Bookmark, Saved, Stopped};
+use crate::frontend::persist::{self, Bookmark, Listed, Saved, Stopped};
 use crate::frontend::services::{self, BgEvent};
 use crate::frontend::theme::Theme;
 use crate::frontend::ui::carousel::CarouselState;
@@ -23,8 +24,9 @@ use crate::frontend::state::{
 };
 
 pub const ROW_CONTINUE: usize = 0;
-pub const ROW_TRENDING: usize = 1;
-pub const ROW_SEASON: usize = 2;
+pub const ROW_LIST: usize = 1;
+pub const ROW_TRENDING: usize = 2;
+pub const ROW_SEASON: usize = 3;
 
 /// Frontend state — only talks to `MiruBackend` interface, never scrapers directly.
 pub struct App {
@@ -63,6 +65,12 @@ pub struct App {
     pub watching: HashMap<String, Stopped>,
     /// Episodes watched to the end, by anime id.
     watched: HashMap<String, BTreeSet<String>>,
+    /// Titles saved with `a`, newest first.
+    list: Vec<Listed>,
+    list_checked: std::time::Instant,
+    manga_check: Option<tokio::task::JoinHandle<()>>,
+    /// More manga were saved while that check was running.
+    manga_check_again: bool,
     /// Browsing manga rather than anime.
     pub manga_mode: bool,
     /// The other mode's rows and row cursor.
@@ -99,6 +107,7 @@ impl App {
         let backend = MiruBackend::new();
         let mut carousels = vec![
             CarouselState::new("Continue Watching", vec![]),
+            CarouselState::new("My List", vec![]),
             CarouselState::new("Trending Now", vec![]),
             CarouselState::new("Popular This Season", vec![]),
         ];
@@ -106,6 +115,7 @@ impl App {
         carousels[ROW_SEASON].loading = true;
         let shelved = vec![
             CarouselState::new("Continue Reading", vec![]),
+            CarouselState::new("My List", vec![]),
             CarouselState::new("Trending Manga", vec![]),
             CarouselState::new("Popular Manga", vec![]),
         ];
@@ -134,6 +144,10 @@ impl App {
             next_up: None,
             watching: HashMap::new(),
             watched: HashMap::new(),
+            list: Vec::new(),
+            list_checked: std::time::Instant::now(),
+            manga_check: None,
+            manga_check_again: false,
             manga_mode: false,
             shelved,
             shelved_row: ROW_TRENDING,
@@ -169,6 +183,8 @@ impl App {
         self.watched = saved.watched;
         self.reading = saved.reading;
         self.read = saved.read;
+        self.list = saved.list;
+        self.fill_list_rows();
         self.two_pages = !saved.single_page;
         if saved.manga_mode {
             std::mem::swap(&mut self.carousels, &mut self.shelved);
@@ -190,6 +206,7 @@ impl App {
             continue_reading: manga_rows[ROW_CONTINUE].items.clone(),
             watching: self.watching.clone(),
             watched: self.watched.clone(),
+            list: self.list.clone(),
             reading: self.reading.clone(),
             read: self.read.clone(),
             single_page: !self.two_pages,
@@ -222,6 +239,9 @@ impl App {
         if self.manga_mode {
             self.load_manga_rows();
         }
+        let covers = self.list.iter().filter_map(|l| l.item.cover_image.clone());
+        self.backend.cache.prefetch_many(covers.collect());
+        self.check_list();
     }
 
     /// Wait for the next background result. Never returns `None` while `App` holds a sender.
@@ -237,6 +257,8 @@ impl App {
             BgEvent::ChapterPages { seq, result } => self.on_pages(seq, result),
             BgEvent::PageImage { seq, result } => self.on_page(seq, result),
             BgEvent::PageFiles { seq, result } => self.on_page_files(seq, result).await,
+            BgEvent::Aired(aired) => self.on_aired(aired),
+            BgEvent::ListedChapters { manga_id, list } => self.on_listed_chapters(manga_id, list),
             BgEvent::Trending(list) => {
                 if let Some(row) = self.rows_of(false).get_mut(ROW_TRENDING) {
                     row.set_items(list);
@@ -288,6 +310,7 @@ impl App {
                 if d.anime.id != anime_id || dub != self.dub {
                     return; // the user moved on to another show or language
                 }
+                let listed = result.as_ref().ok().cloned();
                 d.selected = 0;
                 d.episodes = match result {
                     Ok(list) => {
@@ -305,6 +328,9 @@ impl App {
                     }
                 };
                 self.select_resume_point(&anime_id);
+                if let Some(list) = listed {
+                    self.saw_episodes(&anime_id, &list);
+                }
             }
             BgEvent::Listed { anime, result } => self.on_listed(anime, result),
             BgEvent::Resolved { wanted, result } => self.on_resolved(wanted, result).await,
@@ -388,6 +414,11 @@ impl App {
                 }
             }
             KeyCode::Char('p') => self.play_selected(),
+            KeyCode::Char('a') => {
+                if let Some(item) = self.selected().cloned() {
+                    self.toggle_listed(item, self.manga_mode);
+                }
+            }
             KeyCode::Char('t') => self.cycle_theme(),
             _ => {}
         }
@@ -429,6 +460,10 @@ impl App {
                 self.reload_episodes()
             }
             KeyCode::Char('m') => self.press_m(),
+            KeyCode::Char('a') => {
+                let show = d.anime.clone();
+                self.toggle_listed(show, false);
+            }
             KeyCode::Enter | KeyCode::Char('p') => self.play_detail_episode(),
             _ => {}
         }
@@ -683,6 +718,7 @@ impl App {
             }
         }
         self.tick_playback();
+        self.tick_list();
     }
 
     fn scroll(&mut self, right: bool) {
@@ -696,13 +732,13 @@ impl App {
         self.sync_hero();
     }
 
-    /// Rows worth drawing: anything with items or still loading. "Continue Watching" only
-    /// appears once something has been played.
+    /// Rows worth drawing: anything with items or still loading. "Continue Watching" and
+    /// "My List" only appear once they have something.
     pub fn visible_rows(&self) -> Vec<usize> {
         (0..self.carousels.len())
             .filter(|&i| {
                 let c = &self.carousels[i];
-                !c.items.is_empty() || (c.loading && i != ROW_CONTINUE)
+                !c.items.is_empty() || (c.loading && i > ROW_LIST)
             })
             .collect()
     }

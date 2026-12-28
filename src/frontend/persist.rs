@@ -26,6 +26,8 @@ pub struct Saved {
     pub watching: HashMap<String, Stopped>,
     /// Episodes watched to the end, by anime id.
     pub watched: HashMap<String, BTreeSet<String>>,
+    /// My list, newest first.
+    pub list: Vec<Listed>,
     /// Browsing manga rather than anime.
     pub manga_mode: bool,
     pub continue_reading: Vec<Anime>,
@@ -42,6 +44,27 @@ pub struct Saved {
 pub struct Bookmark {
     pub chapter: String,
     pub page: usize,
+}
+
+/// A title on my list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Listed {
+    pub item: Anime,
+    #[serde(default)]
+    pub manga: bool,
+    /// The last episode or chapter there was when it was opened: season (0 without seasons) and
+    /// number in thousandths. `None` until the first check.
+    #[serde(default)]
+    pub seen: Option<(u32, i64)>,
+    /// Episodes aired so far (shows only).
+    #[serde(default)]
+    pub out: Option<u32>,
+    /// How many came out since.
+    #[serde(default)]
+    pub new: u32,
+    /// When its chapters were last looked up, in Unix seconds (manga only).
+    #[serde(default)]
+    pub checked: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -109,6 +132,14 @@ mod tests {
             )]
             .into(),
             watched: [("2".to_string(), ["12".to_string()].into())].into(),
+            list: vec![Listed {
+                item: anime("Frieren"),
+                manga: true,
+                seen: Some((1, 10500)),
+                out: Some(12),
+                new: 2,
+                checked: 7,
+            }],
             manga_mode: true,
             continue_reading: vec![anime("Frieren manga")],
             reading: [(

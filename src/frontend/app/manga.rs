@@ -185,6 +185,7 @@ impl App {
         self.status = Status::info(if self.manga_mode { "manga" } else { "anime" });
         if self.manga_mode {
             self.load_manga_rows();
+            self.check_listed_manga();
         }
         self.ensure_active_visible();
         self.sync_hero();
@@ -255,6 +256,10 @@ impl App {
     /// Show a chapter list on the manga page, with the cursor where reading stopped.
     fn set_chapters(&mut self, result: Result<ChapterList, String>) {
         let Some(m) = self.manga.as_mut() else { return };
+        let shown = result
+            .as_ref()
+            .ok()
+            .map(|l| (m.manga.id.clone(), l.clone()));
         m.chapters = match result {
             Ok(list) => {
                 m.selected = self
@@ -277,6 +282,9 @@ impl App {
                 Chapters::Failed(short(&e))
             }
         };
+        if let Some((id, list)) = shown {
+            self.saw_chapters(&id, &list);
+        }
     }
 
     pub(super) fn on_chapters(&mut self, manga_id: String, result: Result<ChapterList, String>) {
@@ -337,6 +345,10 @@ impl App {
             }
             KeyCode::Char('r') if matches!(m.chapters, Chapters::Failed(_)) => {
                 self.reload_chapters()
+            }
+            KeyCode::Char('a') => {
+                let manga = m.manga.clone();
+                self.toggle_listed(manga, true);
             }
             KeyCode::Enter | KeyCode::Char('p') => self.read_selected(),
             _ => {}

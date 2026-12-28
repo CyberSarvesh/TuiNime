@@ -71,6 +71,14 @@ pub fn card_width_for(card_h: u16) -> u16 {
 pub struct RowStyle<'a> {
     pub focused: bool,
     pub spinner: &'a str,
+    /// Episodes or chapters out since a saved title was opened, by id.
+    pub new: &'a dyn Fn(&str) -> u32,
+}
+
+/// How one card stands out.
+struct Mark {
+    selected: bool,
+    new: u32,
 }
 
 /// Where each drawn card landed: (area, item index). Used for mouse clicks.
@@ -85,7 +93,11 @@ pub fn render(
     posters: &PosterRenderer,
     t: Theme,
 ) -> CardAreas {
-    let RowStyle { focused, spinner } = style;
+    let RowStyle {
+        focused,
+        spinner,
+        new,
+    } = style;
     let title_style = if focused {
         Style::default().fg(t.accent).add_modifier(Modifier::BOLD)
     } else {
@@ -189,14 +201,17 @@ pub fn render(
     };
     for (idx, anime) in state.items[offset..end].iter().enumerate() {
         let x = inner.x + 2 + idx as u16 * (card_w + gap);
-        let selected = offset + idx == state.selected && focused;
+        let mark = Mark {
+            selected: offset + idx == state.selected && focused,
+            new: new(&anime.id),
+        };
         let card = Rect {
             x,
             y: inner.y,
             width: card_w,
             height: card_h,
         };
-        render_card(f, anime, card, selected, cache, posters, t);
+        render_card(f, anime, card, mark, cache, posters, t);
         cards.push((card, offset + idx));
     }
     if state.items.len() > visible {
@@ -222,7 +237,7 @@ fn render_card(
     f: &mut Frame,
     anime: &Anime,
     area: Rect,
-    selected: bool,
+    Mark { selected, new }: Mark,
     cache: &ImageCache,
     posters: &PosterRenderer,
     t: Theme,
@@ -257,7 +272,17 @@ fn render_card(
         .score
         .map(|s| format!("★ {s}"))
         .unwrap_or_else(|| "☆ —".to_string());
-    let mut facts = Line::from(Span::styled(score, Style::default().fg(t.accent)));
+    let mut facts = Line::default();
+    if new > 0 {
+        facts.push_span(Span::styled(
+            format!("{new} new"),
+            Style::default()
+                .fg(t.accent_green)
+                .add_modifier(Modifier::BOLD),
+        ));
+        facts.push_span("  ");
+    }
+    facts.push_span(Span::styled(score, Style::default().fg(t.accent)));
     let year = anime.year.map(|y| y.to_string());
     let episodes = anime
         .episodes

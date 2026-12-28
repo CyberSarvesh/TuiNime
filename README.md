@@ -67,7 +67,7 @@ Press <kbd>Tab</kbd> for manga, or <kbd>m</kbd> on a show to open the manga it c
 <td width="50%" valign="top">
 
 ### 🎴 Poster-first browsing
-A big hero panel for whatever you're hovering, rows of **Trending Now** and **Popular This Season** underneath, and **Continue Watching** once you've played something. Real cover art in the terminal — sharp on Kitty / Sixel / iTerm2, and still there (as half-blocks) everywhere else.
+A big hero panel for whatever you're hovering, rows of **Trending Now** and **Popular This Season** underneath, **Continue Watching** once you've played something, and **My List** for what you save with <kbd>a</kbd>, marked when a new episode or chapter is out. Real cover art in the terminal — sharp on Kitty / Sixel / iTerm2, and still there (as half-blocks) everywhere else.
 
 </td>
 <td width="50%" valign="top">
@@ -240,6 +240,7 @@ cargo install --path .   # or install the tuinime command
 | <kbd>Enter</kbd> | open details |
 | <kbd>p</kbd> | play, or carry on where you stopped |
 | <kbd>/</kbd> | search |
+| <kbd>a</kbd> | add to my list, or take off |
 | <kbd>t</kbd> | next theme |
 | <kbd>q</kbd> | quit |
 
@@ -253,6 +254,7 @@ cargo install --path .   # or install the tuinime command
 | <kbd>g</kbd> / <kbd>G</kbd> | first / last |
 | <kbd>Enter</kbd> / <kbd>p</kbd> | play it |
 | <kbd>s</kbd> | sub ↔ dub |
+| <kbd>a</kbd> | add to my list, or take off |
 | <kbd>[</kbd> <kbd>]</kbd> | scroll synopsis |
 | <kbd>r</kbd> | retry episodes |
 | <kbd>Esc</kbd> | back |
@@ -279,6 +281,12 @@ cargo install --path .   # or install the tuinime command
 
 **Next episode:** when an episode plays to its end, the next one starts after 5 seconds. <kbd>Enter</kbd> starts it at once, any other key cancels.
 
+**My list:** <kbd>a</kbd> saves a show or manga, and <kbd>a</kbd> again takes it off. "2 new" on a saved title means that many episodes or chapters came out since you last opened it.
+
+- Shows are checked at start and every 30 minutes. The count follows the original airing on AniList, so stream sites and dubs can be behind; an episode the source doesn't have yet stays marked.
+- Manga are checked while you browse manga, each at most every 6 hours, because every source has to be asked.
+- A new season is a separate title on AniList, so save it separately.
+
 ## 📖 Manga
 
 Press <kbd>Tab</kbd> on the browse screen to switch between anime and manga. A show's page says how many chapters of its manga can be read; press <kbd>m</kbd> to open it.
@@ -291,6 +299,7 @@ The built-in reader needs a terminal that draws images (Sixel, Kitty or iTerm2).
 |---|---|
 | <kbd>0</kbd>–<kbd>9</kbd> | go to that chapter number |
 | <kbd>Enter</kbd> | read the highlighted chapter |
+| <kbd>a</kbd> | add to my list, or take off |
 | <kbd>j</kbd> <kbd>k</kbd> / wheel | scroll the page |
 | <kbd>Space</kbd> / <kbd>n</kbd> / <kbd>←</kbd> | next page (manga reads right to left) |
 | <kbd>p</kbd> / <kbd>→</kbd> | previous page |
@@ -348,7 +357,7 @@ Sources are plain Rust modules under [`src/backend/providers/`](src/backend/prov
 
 | what | where |
 |---|---|
-| Settings & history (theme, sub/dub, recent searches, continue watching, where you stopped) | `<config dir>/tuinime/state.json` — e.g. `%APPDATA%\tuinime\state.json` on Windows |
+| Settings & history (theme, sub/dub, recent searches, continue watching, my list, where you stopped) | `<config dir>/tuinime/state.json` — e.g. `%APPDATA%\tuinime\state.json` on Windows |
 | Log file (nothing is ever printed over the UI) | `<cache dir>/tuinime/tuinime.log` |
 | Poster cache | `<cache dir>/tuinime/posters/` |
 
