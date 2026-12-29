@@ -10,7 +10,7 @@ use ratatui_image::{picker::Picker, sliced::SlicedProtocol, FilterType, Resize};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::manga::{Chapter, ChapterList, PageRef, Pages};
-use crate::backend::{Aired, Anime, Catalog, EpisodeList, Streams};
+use crate::backend::{Aired, Anime, Catalog, EpisodeList, Skip, Streams};
 use crate::frontend::app::{PageImage, PageKey, Wanted};
 
 /// Results delivered from background tasks to `App::on_background`.
@@ -46,6 +46,12 @@ pub enum BgEvent {
     Resolved {
         wanted: Wanted,
         result: Result<Streams, String>,
+    },
+    /// The opening and ending of the episode that is playing.
+    Skips {
+        anime_id: String,
+        episode: String,
+        skips: Vec<Skip>,
     },
     /// One of the manga browse rows.
     MangaList {
@@ -170,6 +176,28 @@ pub fn spawn_streams(catalog: Catalog, tx: UnboundedSender<BgEvent>, wanted: Wan
             .await
             .map_err(|e| format!("{e:#}"));
         let _ = tx.send(BgEvent::Resolved { wanted, result });
+    });
+}
+
+/// Playing goes on without these, so a failure is only logged.
+pub fn spawn_skips(
+    catalog: Catalog,
+    tx: UnboundedSender<BgEvent>,
+    anime_id: String,
+    episode: String,
+    duration: f64,
+) {
+    tokio::spawn(async move {
+        match catalog.skips(&anime_id, &episode, duration).await {
+            Ok(skips) => {
+                let _ = tx.send(BgEvent::Skips {
+                    anime_id,
+                    episode,
+                    skips,
+                });
+            }
+            Err(e) => tracing::warn!("no skip times: {e:#}"),
+        }
     });
 }
 

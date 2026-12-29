@@ -203,6 +203,17 @@ impl AniListClient {
     }
 }
 
+// --- Skipping intros ---
+
+impl AniListClient {
+    /// MyAnimeList's id for a show, which is what AniSkip files its times under.
+    pub async fn mal_id(&self, anime_id: i64) -> Result<Option<i64>> {
+        let q = "query ($id: Int) { Media(id: $id, type: ANIME) { idMal } }";
+        let v = self.query(q, json!({ "id": anime_id })).await?;
+        Ok(v["data"]["Media"]["idMal"].as_i64())
+    }
+}
+
 fn parse_aired(m: &serde_json::Value) -> Option<Aired> {
     let number = |v: &serde_json::Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
     let status = m["status"].as_str();

@@ -33,6 +33,7 @@ pub const SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("arrows / hjkl", "pick an episode"),
             ("pgup pgdn  g G", "jump / first / last"),
             ("enter / p", "play the episode"),
+            ("tab in mpv", "skip the intro or ending"),
             ("s", "switch sub ↔ dub"),
             ("[ ]", "scroll the description"),
             ("r", "retry loading episodes"),

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{short, App};
-use crate::backend::{Anime, EpisodeList, Exit, Streams};
+use crate::backend::{Anime, EpisodeList, Exit, Skip, Streams};
 use crate::frontend::persist::Stopped;
 use crate::frontend::services;
 use crate::frontend::state::{AppView, Episodes, Status};
@@ -39,6 +39,8 @@ impl Wanted {
 pub(super) struct Playing {
     wanted: Wanted,
     saved: Instant,
+    /// Whether its opening and ending have been looked up.
+    skips_asked: bool,
 }
 
 /// The next episode, waiting for the countdown.
@@ -196,7 +198,39 @@ impl App {
         self.playing = Some(Playing {
             wanted,
             saved: Instant::now(),
+            skips_asked: false,
         });
+    }
+
+    /// Look up the opening and ending, once mpv knows how long the episode is: the times differ
+    /// between cuts of the same episode.
+    fn ask_for_skips(&mut self) {
+        let duration = self.backend.player().progress().duration;
+        let (Some(playing), Some(duration)) = (self.playing.as_mut(), duration) else {
+            return;
+        };
+        if playing.skips_asked || duration <= 0.0 {
+            return;
+        }
+        playing.skips_asked = true;
+        services::spawn_skips(
+            self.backend.catalog(),
+            self.bg_tx.clone(),
+            playing.wanted.anime.id.clone(),
+            playing.wanted.label().to_string(),
+            duration,
+        );
+    }
+
+    pub(super) fn on_skips(&mut self, anime_id: &str, episode: &str, skips: Vec<Skip>) {
+        // another episode may be playing by now
+        if self
+            .playing
+            .as_ref()
+            .is_some_and(|p| p.wanted.anime.id == anime_id && p.wanted.label() == episode)
+        {
+            self.backend.player_mut().set_skips(skips);
+        }
     }
 
     /// Save how far mpv has got. Does nothing until mpv has said where it is.
@@ -287,6 +321,7 @@ impl App {
         {
             self.play_next_up();
         }
+        self.ask_for_skips();
         if self
             .playing
             .as_ref()

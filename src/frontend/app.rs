@@ -257,6 +257,11 @@ impl App {
             BgEvent::ChapterPages { seq, result } => self.on_pages(seq, result),
             BgEvent::PageImage { seq, result } => self.on_page(seq, result),
             BgEvent::PageFiles { seq, result } => self.on_page_files(seq, result).await,
+            BgEvent::Skips {
+                anime_id,
+                episode,
+                skips,
+            } => self.on_skips(&anime_id, &episode, skips),
             BgEvent::Aired(aired) => self.on_aired(aired),
             BgEvent::ListedChapters { manga_id, list } => self.on_listed_chapters(manga_id, list),
             BgEvent::Trending(list) => {

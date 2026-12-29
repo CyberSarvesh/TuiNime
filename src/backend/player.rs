@@ -7,6 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Child;
 use tokio::task::JoinHandle;
 
+use super::providers::aniskip::Skip;
 use super::providers::traits::StreamSource;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -66,6 +67,57 @@ impl Progress {
     }
 }
 
+/// Stop offering this close to the end of a skip.
+const TOO_LATE: f64 = 3.0;
+
+/// The skip mpv is offering right now, if any.
+#[derive(Default)]
+struct Offer(Option<Skip>);
+
+impl Offer {
+    /// What to tell mpv now that it is at `position`: only something when a skip starts or stops
+    /// applying. TAB belongs to tuinime just for that long, whatever it does otherwise.
+    fn at(&mut self, position: f64, skips: &[Skip]) -> Option<String> {
+        let now = skips
+            .iter()
+            .find(|s| (s.start..s.end - TOO_LATE).contains(&position))
+            .copied();
+        if now == self.0 {
+            return None;
+        }
+        self.0 = now;
+        let commands = match now {
+            Some(Skip { what, end, .. }) => vec![
+                serde_json::json!([
+                    "define-section",
+                    SECTION,
+                    format!("TAB no-osd seek {end:.3} absolute+exact"),
+                    "force"
+                ]),
+                serde_json::json!([
+                    "enable-section",
+                    SECTION,
+                    "allow-hide-cursor+allow-vo-dragging"
+                ]),
+                serde_json::json!(["show-text", format!("Tab: skip {what}"), 6000]),
+            ],
+            None => vec![
+                serde_json::json!(["disable-section", SECTION]),
+                serde_json::json!(["show-text", "", 1]),
+            ],
+        };
+        Some(
+            commands
+                .iter()
+                .map(|c| format!("{}\n", serde_json::json!({ "command": c })))
+                .collect(),
+        )
+    }
+}
+
+/// Name of the group of key bindings that is on during a skip.
+const SECTION: &str = "tuinime-skip";
+
 const FOLLOW: &[u8] = br#"{"command":["observe_property",1,"time-pos"]}
 {"command":["observe_property",2,"duration"]}
 {"command":["observe_property",3,"fullscreen"]}
@@ -83,8 +135,12 @@ async fn open_ipc(
     tokio::net::windows::named_pipe::ClientOptions::new().open(path)
 }
 
-/// Keep `progress` up to date until mpv closes the channel.
-async fn follow(path: PathBuf, progress: Arc<Mutex<Progress>>) -> std::io::Result<()> {
+/// Keep `progress` up to date until mpv closes the channel, and offer the `skips` on the way.
+async fn follow(
+    path: PathBuf,
+    progress: Arc<Mutex<Progress>>,
+    skips: Arc<Mutex<Vec<Skip>>>,
+) -> std::io::Result<()> {
     // mpv needs a moment before it listens
     let mut tries = 0;
     let mut stream = loop {
@@ -97,9 +153,24 @@ async fn follow(path: PathBuf, progress: Arc<Mutex<Progress>>) -> std::io::Resul
     };
     stream.write_all(FOLLOW).await?;
     let mut lines = BufReader::new(stream).lines();
+    let mut offer = Offer::default();
     while let Some(line) = lines.next_line().await? {
-        if let Ok(mut p) = progress.lock() {
+        if line.contains(r#""error":"#) && !line.contains(r#""error":"success""#) {
+            tracing::warn!("mpv refused a command: {line}");
+        }
+        let now = progress.lock().ok().map(|mut p| {
             p.update(&line);
+            *p
+        });
+        let Some((Some(position), None)) = now.map(|p| (p.position, p.ended)) else {
+            continue;
+        };
+        let say = skips.lock().ok().and_then(|s| offer.at(position, &s));
+        if let Some(say) = say {
+            // mpv may be closing: its last messages still have to be read
+            if let Err(e) = lines.get_mut().write_all(say.as_bytes()).await {
+                tracing::debug!("couldn't offer a skip: {e}");
+            }
         }
     }
     Ok(())
@@ -116,6 +187,8 @@ pub struct MpvPlayer {
     ipc_path: Option<PathBuf>,
     /// A fresh one per episode, so a late message about the last one can't touch the next.
     progress: Arc<Mutex<Progress>>,
+    /// Openings and endings of this episode; a fresh list each time, for the same reason.
+    skips: Arc<Mutex<Vec<Skip>>>,
     follower: Option<JoinHandle<()>>,
     program: String,
 }
@@ -146,6 +219,7 @@ impl MpvPlayer {
             child: None,
             ipc_path: None,
             progress: Arc::default(),
+            skips: Arc::default(),
             follower: None,
         }
     }
@@ -176,6 +250,9 @@ impl MpvPlayer {
             format!("--input-ipc-server={}", ipc_path.display()),
             // the end of the episode has to close mpv for the next one to follow
             "--keep-open=no".to_string(),
+            // streams can only be entered at some frames; without reading from earlier on, a jump
+            // to a part that isn't loaded yet lands seconds late
+            "--hr-seek-demuxer-offset=10".to_string(),
         ];
         if start > 0 {
             args.push(format!("--start={start}"));
@@ -251,6 +328,18 @@ impl MpvPlayer {
         self.progress.lock().map(|p| *p).unwrap_or_default()
     }
 
+    /// Offer to skip these parts of the episode that is playing.
+    pub fn set_skips(&mut self, skips: Vec<Skip>) {
+        if let Ok(mut s) = self.skips.lock() {
+            *s = skips;
+        }
+    }
+
+    #[cfg(test)]
+    pub fn skips(&self) -> Vec<Skip> {
+        self.skips.lock().unwrap().clone()
+    }
+
     #[cfg(test)]
     pub fn set_progress(&mut self, progress: Progress) {
         *self.progress.lock().unwrap() = progress;
@@ -286,7 +375,8 @@ impl MpvPlayer {
         let args = Self::args_for(source, title, &ipc_path, start, fullscreen);
         self.child = Some(self.spawn(args)?);
         self.progress = Arc::default();
-        let following = follow(ipc_path.clone(), self.progress.clone());
+        self.skips = Arc::default();
+        let following = follow(ipc_path.clone(), self.progress.clone(), self.skips.clone());
         self.follower = Some(tokio::spawn(async move {
             if let Err(e) = following.await {
                 tracing::warn!("lost track of mpv: {e}");
@@ -422,6 +512,31 @@ mod tests {
         assert_eq!(p.position, Some(1399.9));
     }
 
+    #[test]
+    fn offers_a_skip_once_while_it_applies() {
+        let skip = |what, start, end| Skip { what, start, end };
+        let skips = [skip("intro", 10.0, 100.0), skip("ending", 1300.0, 1390.0)];
+        let mut offer = Offer::default();
+        assert_eq!(offer.at(9.9, &skips), None);
+        let on = offer.at(10.0, &skips).unwrap();
+        assert!(
+            on.contains("TAB no-osd seek 100.000 absolute+exact"),
+            "{on}"
+        );
+        assert!(on.contains("Tab: skip intro") && on.contains("enable-section"));
+        assert_eq!(on.lines().count(), 3);
+        assert_eq!(offer.at(50.0, &skips), None, "said it already");
+        let off = offer.at(97.0, &skips).unwrap();
+        assert!(off.contains("disable-section") && !off.contains("Tab:"));
+        assert_eq!(offer.at(100.0, &skips), None);
+        // going back into it offers it again, and so does starting in the middle
+        assert!(offer.at(60.0, &skips).unwrap().contains("skip intro"));
+        // straight from one into the other
+        let on = offer.at(1350.0, &skips).unwrap();
+        assert!(on.contains("skip ending") && on.contains("seek 1390.000"));
+        assert_eq!(Offer::default().at(50.0, &[]), None);
+    }
+
     /// A stand-in for mpv: a shell running `script`.
     fn playing(script: &str) -> MpvPlayer {
         let (shell, flag) = if cfg!(windows) {
@@ -513,6 +628,90 @@ mod tests {
         assert!(out.status.success());
         assert_eq!(log.matches("Playing: ").count(), 3);
         assert!(!log.contains("Failed to"), "{log}");
+    }
+
+    /// Ask mpv something over a second connection.
+    async fn ask(path: &Path, command: serde_json::Value) -> serde_json::Value {
+        let mut stream = open_ipc(path).await.unwrap();
+        let line = serde_json::json!({ "command": command, "request_id": 9 });
+        stream
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
+        let mut lines = BufReader::new(stream).lines();
+        while let Some(line) = lines.next_line().await.unwrap() {
+            let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if v["request_id"] == 9 {
+                assert_eq!(v["error"], "success", "{command}: {v}");
+                return v["data"].clone();
+            }
+        }
+        panic!("mpv hung up");
+    }
+
+    async fn until(player: &MpvPlayer, what: &str, ok: impl Fn(Progress) -> bool) {
+        for _ in 0..200 {
+            if ok(player.progress()) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("never got {what}: {:?}", player.progress());
+    }
+
+    /// Whether TAB does the skipping right now, going by what mpv would run for it.
+    async fn tab_skips(path: &Path) -> bool {
+        let all = ask(path, serde_json::json!(["get_property", "input-bindings"])).await;
+        let all = all.as_array().unwrap();
+        all.iter().any(|b| {
+            b["key"] == "TAB" && b["section"] == SECTION && b["priority"].as_i64() >= Some(0)
+        })
+    }
+
+    /// `cargo test real_mpv_skips -- --ignored --nocapture`, with mpv installed. Opens a window
+    /// for some seconds.
+    #[tokio::test]
+    #[ignore = "needs mpv"]
+    async fn real_mpv_skips_with_tab() {
+        let clip = StreamSource {
+            url: "av://lavfi:testsrc=duration=60:rate=25:size=320x180".into(),
+            quality: None,
+            headers: None,
+            is_m3u8: false,
+            subtitles: vec![],
+        };
+        let mut player = MpvPlayer::new();
+        player.play(&clip, "test", 0, false).await.unwrap();
+        until(&player, "a position", |p| p.position.is_some()).await;
+        let path = player.ipc_path.clone().unwrap();
+        let tab = serde_json::json!(["keypress", "TAB"]);
+        assert!(!tab_skips(&path).await);
+        println!("{:?}", player.progress());
+
+        // an ending from before 90% to the end, with the last second kept
+        let skip = |what, start, end| Skip { what, start, end };
+        player.set_skips(vec![skip("intro", 2.0, 20.0), skip("ending", 45.0, 59.0)]);
+        until(&player, "to the intro", |p| p.position > Some(2.5)).await;
+        assert!(tab_skips(&path).await);
+        ask(&path, tab.clone()).await;
+        until(&player, "past the intro", |p| p.position >= Some(20.0)).await;
+        println!("{:?}", player.progress());
+        assert!(player.progress().position < Some(22.0));
+        until(&player, "further", |p| p.position > Some(20.5)).await;
+        assert!(!tab_skips(&path).await);
+
+        ask(&path, serde_json::json!(["seek", 46, "absolute+exact"])).await;
+        until(&player, "to the ending", |p| p.position > Some(46.5)).await;
+        assert!(tab_skips(&path).await);
+        ask(&path, tab).await;
+        assert_eq!(exit_of_slow(&mut player).await, Exit::Finished);
+        println!("{:?}", player.progress());
+        assert!(player.progress().finished());
+    }
+
+    async fn exit_of_slow(player: &mut MpvPlayer) -> Exit {
+        until(player, "to the end", |p| p.ended.is_some()).await;
+        exit_of(player).await
     }
 
     #[tokio::test]
