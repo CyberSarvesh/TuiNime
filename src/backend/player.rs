@@ -250,6 +250,9 @@ impl MpvPlayer {
             format!("--input-ipc-server={}", ipc_path.display()),
             // the end of the episode has to close mpv for the next one to follow
             "--keep-open=no".to_string(),
+            // streams can only be entered at some frames; without reading from earlier on, a jump
+            // to a part that isn't loaded yet lands seconds late
+            "--hr-seek-demuxer-offset=10".to_string(),
         ];
         if start > 0 {
             args.push(format!("--start={start}"));

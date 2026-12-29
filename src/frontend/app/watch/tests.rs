@@ -325,12 +325,12 @@ async fn skips_only_reach_the_episode_they_are_for() {
 async fn skips_are_looked_up_once_the_length_is_known() {
     let mut app = app();
     start(&mut app, &["1"], 0, 0).await;
-    app.ask_for_skips();
+    app.tick_playback();
     assert!(!app.playing.as_ref().unwrap().skips_asked);
     app.backend.player_mut().set_progress(Progress {
         duration: Some(1400.0),
         ..Progress::default()
     });
-    app.ask_for_skips();
+    app.tick_playback();
     assert!(app.playing.as_ref().unwrap().skips_asked);
 }

@@ -44,7 +44,7 @@ A cozy, poster-first TUI for Windows, macOS and Linux. Anime plays in [mpv](http
 </details>
 
 > [!NOTE]
-> **Manga is not in the released `0.1.0` yet.** The installers, Homebrew and Scoop give you anime only until `0.2.0` comes out. To get manga, resume and the next-episode countdown now, install with [Rust](https://rustup.rs): `cargo install --locked --git https://github.com/CyberSarvesh/TuiNime tuinime`
+> **Manga is not in the released `0.1.0` yet.** The installers, Homebrew and Scoop give you anime only until `0.2.0` comes out. To get manga, resume, skipping intros and the next-episode countdown now, install with [Rust](https://rustup.rs): `cargo install --locked --git https://github.com/CyberSarvesh/TuiNime tuinime`
 
 ## ✨ Features
 
@@ -279,7 +279,7 @@ cargo install --path .   # or install the tuinime command
 
 **Where you stopped:** a show reopens on the episode you were watching (`▸`) and playing it carries on from the same second. An episode counts as watched once 90% has played, even if you skip the ending, and is dimmed in the list. Stopping within the first 30 seconds starts it over next time.
 
-**Skip intros and endings:** when mpv says "Tab: skip intro" (or ending), <kbd>Tab</kbd> in mpv's window jumps past it. The times are marked by viewers on [AniSkip](https://github.com/aniskip), so not every episode has them, and tuinime leaves out times made for a longer or shorter cut of the episode. To look them up it sends AniSkip the show, the episode number and its length.
+**Skip intros and endings:** when mpv says "Tab: skip intro" (or ending), <kbd>Tab</kbd> in mpv's window jumps past it. The times are marked by viewers on [AniSkip](https://github.com/aniskip), so not every episode has them and some are a few seconds off. tuinime leaves out times made for a longer or shorter cut of the episode. To look them up it sends AniSkip the show, the episode number and its length.
 
 **Next episode:** when an episode plays to its end, the next one starts after 5 seconds. <kbd>Enter</kbd> starts it at once, any other key cancels.
 

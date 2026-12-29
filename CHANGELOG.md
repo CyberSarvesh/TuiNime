@@ -29,6 +29,7 @@ Planned as 0.2.0.
 
 ### Fixed
 
+- Jumping to a part of an episode that isn't loaded yet no longer lands up to 3 seconds late.
 - Every row on browse shows posters; with three rows, some showed only text.
 - mpv no longer keeps playing after tuinime is closed with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 - A video that mpv can't play is reported as an error instead of "playback finished".
