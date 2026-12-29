@@ -10,6 +10,7 @@ pub use player::{Exit, MpvPlayer};
 pub use providers::aggregator::{EpisodeList, ProviderAggregator, Streams};
 pub use providers::allanime::AllAnimeProvider;
 pub use providers::anilist::{Aired, AniListClient};
+pub use providers::aniskip::{AniSkipClient, Skip};
 pub use providers::hianime::HiAnimeProvider;
 pub use providers::scraper::ScraperProvider;
 pub use providers::traits::{Anime, Episode};
@@ -32,6 +33,7 @@ pub struct Catalog {
     cache: ImageCache,
     aggregator: Arc<ProviderAggregator<AniListClient>>,
     anilist: AniListClient,
+    aniskip: AniSkipClient,
     manga: MangaLibrary,
     pages: PageStore,
 }
@@ -54,6 +56,7 @@ impl MiruBackend {
             cache: cache.clone(),
             aggregator: Arc::new(aggregator),
             anilist: AniListClient::new(),
+            aniskip: AniSkipClient::new(),
             manga: MangaLibrary::new(),
             pages: PageStore::new(),
         };
@@ -130,6 +133,18 @@ impl Catalog {
         self.anilist.aired(ids).await
     }
 
+    /// The opening and ending of an episode that turned out to be `duration` seconds long.
+    pub async fn skips(&self, anime_id: &str, episode: &str, duration: f64) -> Result<Vec<Skip>> {
+        // a recap ("12.5") has no times of its own, and neither has a show AniList doesn't know
+        let (Ok(id), Ok(episode)) = (anime_id.parse(), episode.parse()) else {
+            return Ok(Vec::new());
+        };
+        match self.anilist.mal_id(id).await? {
+            Some(mal_id) => self.aniskip.skips(mal_id, episode, duration).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
     // --- manga ---
     pub async fn manga_list(&self, sort: &str, limit: u8) -> Result<Vec<Anime>> {
         let list = self.anilist.manga_list(sort, limit).await?;
@@ -190,6 +205,27 @@ fn fallback_anime() -> Vec<Anime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `cargo test live_skips -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs network"]
+    async fn live_skips() {
+        let catalog = MiruBackend::new().catalog();
+        // Attack on Titan 1: other cuts of it have the intro 80 seconds earlier
+        let skips = catalog.skips("16498", "1", 1440.0).await.unwrap();
+        println!("{skips:?}");
+        assert!(skips.iter().any(|s| s.what == "intro" && s.start > 100.0));
+        // as long as hianime.at's, which none of the marked ones are
+        let skips = catalog.skips("16498", "1", 1556.45).await.unwrap();
+        assert!(skips.is_empty(), "{skips:?}");
+        let none = catalog.skips("16498", "999", 1440.0).await.unwrap();
+        assert!(none.is_empty());
+        assert!(catalog
+            .skips("16498", "1.5", 1440.0)
+            .await
+            .unwrap()
+            .is_empty());
+    }
 
     #[test]
     fn offline_list_has_each_show_once_under_its_anilist_id() {

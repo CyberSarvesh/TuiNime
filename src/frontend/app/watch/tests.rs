@@ -297,3 +297,40 @@ async fn real_mpv_reports_the_end_and_the_next_episode_is_offered() {
     assert!(progress.position.unwrap() > 2.5);
     assert!(app.is_watched("show", "1") && app.next_up.is_some());
 }
+
+#[tokio::test]
+async fn skips_only_reach_the_episode_they_are_for() {
+    let mut app = app();
+    start(&mut app, &["1", "2"], 1, 0).await;
+    let skips = vec![Skip {
+        what: "intro",
+        start: 10.0,
+        end: 100.0,
+    }];
+    for (anime_id, episode, expected) in [("show", "1", 0), ("other", "2", 0), ("show", "2", 1)] {
+        app.on_background(BgEvent::Skips {
+            anime_id: anime_id.into(),
+            episode: episode.into(),
+            skips: skips.clone(),
+        })
+        .await;
+        assert_eq!(app.backend.player().skips().len(), expected, "{episode}");
+    }
+    // the next one starts without them
+    start(&mut app, &["1", "2"], 0, 0).await;
+    assert!(app.backend.player().skips().is_empty());
+}
+
+#[tokio::test]
+async fn skips_are_looked_up_once_the_length_is_known() {
+    let mut app = app();
+    start(&mut app, &["1"], 0, 0).await;
+    app.ask_for_skips();
+    assert!(!app.playing.as_ref().unwrap().skips_asked);
+    app.backend.player_mut().set_progress(Progress {
+        duration: Some(1400.0),
+        ..Progress::default()
+    });
+    app.ask_for_skips();
+    assert!(app.playing.as_ref().unwrap().skips_asked);
+}

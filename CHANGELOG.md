@@ -10,6 +10,7 @@ Planned as 0.2.0.
 
 - My list: save shows and manga with <kbd>a</kbd>, and see how many episodes or chapters came out since you last opened them.
 - Shows remember the episode and the second you stopped at, and carry on from there. Watched episodes are dimmed.
+- Skip intros and endings with <kbd>Tab</kbd> in mpv, when [AniSkip](https://github.com/aniskip) has times for that episode.
 - The next episode starts by itself after a 5 second countdown you can cancel.
 - Manga mode: browse and search manga, switched with <kbd>Tab</kbd>.
 - A show's page says how many chapters of its manga can be read; <kbd>m</kbd> opens it.

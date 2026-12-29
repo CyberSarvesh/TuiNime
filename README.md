@@ -53,7 +53,7 @@ A cozy, poster-first TUI for Windows, macOS and Linux. Anime plays in [mpv](http
 <td width="50%" valign="top">
 
 ### 📺 Watch anime
-Pick an episode and it plays in mpv, **sub or dub**. tuinime remembers the second you stopped at, dims what you've watched, and starts the next episode by itself.
+Pick an episode and it plays in mpv, **sub or dub**. tuinime remembers the second you stopped at, dims what you've watched, and starts the next episode by itself. <kbd>Tab</kbd> skips intros and endings.
 
 </td>
 <td width="50%" valign="top">
@@ -279,6 +279,8 @@ cargo install --path .   # or install the tuinime command
 
 **Where you stopped:** a show reopens on the episode you were watching (`▸`) and playing it carries on from the same second. An episode counts as watched once 90% has played, even if you skip the ending, and is dimmed in the list. Stopping within the first 30 seconds starts it over next time.
 
+**Skip intros and endings:** when mpv says "Tab: skip intro" (or ending), <kbd>Tab</kbd> in mpv's window jumps past it. The times are marked by viewers on [AniSkip](https://github.com/aniskip), so not every episode has them, and tuinime leaves out times made for a longer or shorter cut of the episode. To look them up it sends AniSkip the show, the episode number and its length.
+
 **Next episode:** when an episode plays to its end, the next one starts after 5 seconds. <kbd>Enter</kbd> starts it at once, any other key cancels.
 
 **My list:** <kbd>a</kbd> saves a show or manga, and <kbd>a</kbd> again takes it off. "2 new" on a saved title means that many episodes or chapters came out since you last opened it.
@@ -403,6 +405,7 @@ src/
 │   ├── player.rs            mpv process (Referer, subtitles, playback position)
 │   └── providers/
 │       ├── anilist.rs       metadata: trending, seasonal, search
+│       ├── aniskip.rs       when intros and endings play
 │       ├── aggregator.rs    title matching + cross-source fallback
 │       ├── hianime.rs       hianime.at source
 │       ├── allanime.rs      AllAnime source
@@ -449,6 +452,7 @@ AniList occasionally answers slowly; the rows show a spinner meanwhile and fill 
 
 - [**ani-cli**](https://github.com/pystardust/ani-cli) — the source flows here follow its scraping logic
 - [**AniList**](https://anilist.co) — metadata and cover art
+- [**AniSkip**](https://github.com/aniskip) — when intros and endings play
 - [**ratatui**](https://ratatui.rs) & [**ratatui-image**](https://github.com/benjajaja/ratatui-image) — the TUI and terminal graphics
 - [**mpv**](https://mpv.io) — the player that does the real work
 
